@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Schedule{% endblock %}
+
+{% block content %}
+
+<style>
+  /* ── Gantt-specific styles ── */
+  .gantt-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+  }
+
+  .gantt-table {
+    border-collapse: collapse;
+    min-width: 100%;
+    font-size: 12px;
+  }
+
+  .gantt-table th,
+  .gantt-table td {
+    border: 1px solid var(--border);
+    padding: 0;
+    white-space: nowrap;
+  }
+
+  .gantt-table th {
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 8px 10px;
+    text-align: center;
+    border-bottom: 2px solid var(--border);
+  }
+
+  .gantt-table th.today-col {
+    background: #0d2a1a;
+    color: var(--green);
+    border-color: var(--green);
+  }
+
+  .gantt-tank-name {
+    padding: 10px 14px;
+    background: var(--surface);
+    border-right: 2px solid var(--border);
+    min-width: 90px;
+    font-weight: bold;
+    color: var(--bright);
+  }
+
+  .gantt-tank-type {
+    padding: 10px 10px;
+    background: var(--surface);
+    border-right: 2px solid var(--border);
+    min-width: 50px;
+    text-align: center;
+  }
+
+  .gantt-cell {
+    padding: 6px 4px;
+    text-align: center;
+    min-width: 72px;
+    vertical-align: middle;
+    background: var(--card);
+  }
+
+  .gantt-cell.today-col {
+    background: #0a1f12;
+    border-color: var(--green);
+  }
+
+  .gantt-cell.past {
+    background: #111519;
+  }
+
+  .gantt-event {
+    display: inline-block;
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: bold;
+    margin: 1px;
+    cursor: default;
+    letter-spacing: 0.3px;
+  }
+
+  .event-completed { background: #1a0d2a; color: var(--lavender); border: 1px solid var(--lavender); }
+  .event-scheduled { background: #0d1a2a; color: var(--blue);     border: 1px solid var(--blue); }
+  .event-overdue   { background: #2a1500; color: var(--orange);   border: 1px solid var(--orange); }
+
+  .today-line {
+    display: block;
+    width: 2px;
+    background: var(--green);
+    height: 100%;
+    margin: 0 auto;
+  }
+
+  .gantt-row:hover .gantt-cell,
+  .gantt-row:hover .gantt-tank-name,
+  .gantt-row:hover .gantt-tank-type {
+    background-color: rgba(255,255,255,0.015);
+  }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    font-size: 12px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+
+  /* ── Month header row ── */
+  .gantt-month-cell {
+    background: #0a0d11;
+    color: var(--muted);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 4px 10px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+  }
+</style>
+
+<p class="section-title">Transfer Timeline</p>
+
+{# Legend #}
+<div class="legend" style="margin-bottom:16px;">
+  <span class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:1px;">Legend:</span>
+  <div class="legend-item">
+    <span class="gantt-event event-completed">95%</span>
+    <span class="text-muted">completed</span>
+  </div>
+  <div class="legend-item">
+    <span class="gantt-event event-scheduled">90%</span>
+    <span class="text-muted">scheduled</span>
+  </div>
+  <div class="legend-item">
+    <span class="gantt-event event-overdue">80%</span>
+    <span class="text-muted">overdue</span>
+  </div>
+  <div class="legend-item" style="margin-left:auto;">
+    <span style="display:inline-block; width:10px; height:10px; background:var(--green); border-radius:2px;"></span>
+    <span class="text-muted">this week</span>
+  </div>
+</div>
+
+<div class="gantt-wrap">
+  <table class="gantt-table">
+    <thead>
+
+      {# Month labels row #}
+      <tr>
+        <th colspan="2" style="background:#0a0d11; border:none;"></th>
+        {% set ns = namespace(prev_month="") %}
+        {% for week in weeks %}
+          {% set month = week.strftime('%B %Y') %}
+          {% if month != ns.prev_month %}
+            {# Count how many weeks this month spans in our range #}
+            {% set ns.prev_month = month %}
+            <th class="gantt-month-cell">{{ week.strftime('%b %Y') }}</th>
+          {% else %}
+            <th class="gantt-month-cell" style="color:transparent; border-top:none;">·</th>
+          {% endif %}
+        {% endfor %}
+      </tr>
+
+      {# Week labels row #}
+      <tr>
+        <th style="text-align:left; padding: 8px 14px; min-width:90px;">Tank</th>
+        <th style="min-width:50px;">Type</th>
+        {% for week in weeks %}
+          {% set is_today_week = today >= week and today < week + timedelta(7) %}
+          <th class="{{ 'today-col' if is_today_week else '' }}">
+            {% if is_today_week %}
+              ▼ {{ week.strftime('%b %-d') }}
+            {% else %}
+              {{ week.strftime('%b %-d') }}
+            {% endif %}
+          </th>
+        {% endfor %}
+      </tr>
+    </thead>
+
+    <tbody>
+    {% for tank in tanks %}
+      {% set tank_gantt = gantt.get(tank.id, {}) %}
+      <tr class="gantt-row">
+        <td class="gantt-tank-name">
+          <a href="{{ url_for('tank_detail', tank_id=tank.id) }}" style="color:var(--bright);">
+            {{ tank.name }}
+          </a>
+          <div style="font-size:10px; color:var(--muted); margin-top:2px;">
+            <span class="badge badge-{{ tank.status.value }}" style="font-size:9px; padding:1px 5px;">
+              {{ tank.status.value }}
+            </span>
+          </div>
+        </td>
+        <td class="gantt-tank-type">
+          <span class="badge badge-type-{{ tank.tank_type.value | lower | replace('/', '') }}" style="font-size:10px; padding:2px 5px;">
+            {{ tank.tank_type.value }}
+          </span>
+        </td>
+
+        {% for week in weeks %}
+          {% set is_today_week = today >= week and today < week + timedelta(7) %}
+          {% set is_past = week < today - timedelta(days=today.weekday()) %}
+          {% set week_transfers = tank_gantt.get(week, []) %}
+          <td class="gantt-cell {{ 'today-col' if is_today_week else '' }} {{ 'past' if is_past and not is_today_week else '' }}">
+            {% for t in week_transfers %}
+              {% set overdue = t.status.value == 'scheduled' and t.scheduled_date < today %}
+              {% if t.status.value == 'completed' %}
+                <span class="gantt-event event-completed" title="{{ t.scheduled_date }} — executed {{ t.executed_date }}">
+                  {{ t.transfer_percentage | int }}%
+                </span>
+              {% elif overdue %}
+                <span class="gantt-event event-overdue" title="Overdue: {{ t.scheduled_date }}">
+                  {{ t.transfer_percentage | int }}%
+                </span>
+              {% else %}
+                <span class="gantt-event event-scheduled" title="{{ t.scheduled_date }}">
+                  {{ t.transfer_percentage | int }}%
+                </span>
+              {% endif %}
+            {% endfor %}
+          </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{# ── Upcoming list ── #}
+<p class="section-title gap-top">Scheduled Transfers</p>
+<div class="card">
+  {% set scheduled = [] %}
+  {% for t_list in gantt.values() %}
+    {% for week_t in t_list.values() %}
+      {% for t in week_t %}
+        {% if t.status.value == 'scheduled' %}
+          {% set _ = scheduled.append(t) %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  {% endfor %}
+
+  {% if scheduled %}
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Pipeline</th><th>%</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% set sorted_scheduled = scheduled | sort(attribute='scheduled_date') %}
+      {% for t in sorted_scheduled %}
+        {% set p = pipeline_map.get(t.pipeline_id) %}
+        {% set overdue = t.scheduled_date < today %}
+        <tr>
+          <td>
+            {% if overdue %}
+              <span class="text-yellow">{{ t.scheduled_date }} ⚠</span>
+            {% else %}
+              {{ t.scheduled_date }}
+            {% endif %}
+          </td>
+          <td class="text-muted" style="font-size:12px;">
+            {% if p %}
+              <a href="{{ url_for('tank_detail', tank_id=p.source_tank_id) }}" style="color:var(--muted)">
+                tank #{{ p.source_tank_id }}
+              </a> → tank #{{ p.target_tank_id }}
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-muted">{{ t.transfer_percentage }}%</td>
+          <td>
+            <span class="badge {{ 'badge-overdue' if overdue else 'badge-scheduled' }}">
+              {{ 'overdue' if overdue else 'scheduled' }}
+            </span>
+          </td>
+          <td>
+            <form method="POST" action="{{ url_for('execute_transfer', transfer_id=t.id) }}" class="inline">
+              <input type="hidden" name="executed_date" value="{{ today }}">
+              <button type="submit" class="btn btn-green" style="font-size:11px;">execute</button>
+            </form>
+            <form method="POST" action="{{ url_for('cancel_transfer', transfer_id=t.id) }}" class="inline" style="margin-left:4px;">
+              <button type="submit" class="btn btn-gray" style="font-size:11px;">cancel</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="text-muted" style="font-size:13px;">No transfers scheduled.</p>
+  {% endif %}
+</div>
+
+{% endblock %}

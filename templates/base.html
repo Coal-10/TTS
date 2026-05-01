@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}TTS{% endblock %} — Tank Transfer Schedule</title>
+  <style>
+    /* ── Reset ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Palette ── */
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --card:      #1c2128;
+      --border:    #30363d;
+      --text:      #c9d1d9;
+      --muted:     #8b949e;
+      --bright:    #f0f6fc;
+
+      --green:     #7ee787;   /* available  */
+      --yellow:    #f2cc60;   /* cleaning   */
+      --pink:      #ffa198;   /* maintenance */
+      --blue:      #79c0ff;   /* scheduled  */
+      --lavender:  #d2a8ff;   /* completed  */
+      --gray:      #6e7681;   /* cancelled  */
+      --orange:    #ffa657;   /* overdue    */
+    }
+
+    /* ── Base ── */
+    body {
+      font-family: "Courier New", Courier, monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── Nav ── */
+    nav {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 32px;
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+    .nav-brand {
+      color: var(--green);
+      font-size: 16px;
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+    .nav-brand span { color: var(--muted); }
+    nav a { color: var(--muted); font-size: 13px; }
+    nav a:hover { color: var(--text); text-decoration: none; }
+    nav a.active { color: var(--green); }
+
+    /* ── Layout ── */
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 24px;
+    }
+
+    /* ── Flash messages ── */
+    .flashes { margin-bottom: 24px; }
+    .flash {
+      padding: 10px 16px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+    .flash.success { background: #0d2a0d; border-color: var(--green); color: var(--green); }
+    .flash.error   { background: #2a0d0d; border-color: var(--pink);  color: var(--pink);  }
+    .flash.warning { background: #2a1e0d; border-color: var(--yellow); color: var(--yellow); }
+    .flash.info    { background: #0d1a2a; border-color: var(--blue);  color: var(--blue);  }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+    }
+    .card-header {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* ── Status badges ── */
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .badge-available   { background: #0d2a0d; color: var(--green);   border: 1px solid var(--green); }
+    .badge-cleaning    { background: #2a2200; color: var(--yellow);  border: 1px solid var(--yellow); }
+    .badge-maintenance { background: #2a0d0d; color: var(--pink);    border: 1px solid var(--pink); }
+    .badge-scheduled   { background: #0d1a2a; color: var(--blue);    border: 1px solid var(--blue); }
+    .badge-completed   { background: #1a0d2a; color: var(--lavender);border: 1px solid var(--lavender); }
+    .badge-cancelled   { background: #1a1a1a; color: var(--gray);    border: 1px solid var(--gray); }
+    .badge-overdue     { background: #2a1500; color: var(--orange);  border: 1px solid var(--orange); }
+
+    .badge-type-20l  { background: #1a2a1a; color: #a0d8a0; border: 1px solid #a0d8a0; }
+    .badge-type-pbr  { background: #1a1a2a; color: #a0a0d8; border: 1px solid #a0a0d8; }
+    .badge-type-a    { background: #2a1a2a; color: #d8a0d8; border: 1px solid #d8a0d8; }
+    .badge-type-b    { background: #2a2a1a; color: #d8d8a0; border: 1px solid #d8d8a0; }
+    .badge-type-c    { background: #1a2a2a; color: #a0d8d8; border: 1px solid #a0d8d8; }
+
+    /* ── Progress bar ── */
+    .progress-wrap { background: var(--border); border-radius: 2px; height: 6px; margin: 6px 0; }
+    .progress-bar  { height: 6px; border-radius: 2px; transition: width .3s; }
+    .progress-bar.green  { background: var(--green); }
+    .progress-bar.yellow { background: var(--yellow); }
+    .progress-bar.pink   { background: var(--pink); }
+
+    /* ── Tables ── */
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 8px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 3px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid;
+      transition: opacity .15s;
+    }
+    .btn:hover { opacity: 0.8; text-decoration: none; }
+    .btn-green  { background: #0d2a0d; color: var(--green);  border-color: var(--green); }
+    .btn-yellow { background: #2a2200; color: var(--yellow); border-color: var(--yellow); }
+    .btn-pink   { background: #2a0d0d; color: var(--pink);   border-color: var(--pink); }
+    .btn-blue   { background: #0d1a2a; color: var(--blue);   border-color: var(--blue); }
+    .btn-gray   { background: #1a1a1a; color: var(--gray);   border-color: var(--gray); }
+
+    /* ── Sections ── */
+    .section-title {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+    }
+    .section-title::before { content: ">_ "; color: var(--green); }
+
+    /* ── Grid ── */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    @media (max-width: 768px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    /* ── Stat box ── */
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px 20px;
+      text-align: center;
+    }
+    .stat-number { font-size: 32px; font-weight: bold; line-height: 1; }
+    .stat-label  { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+
+    /* ── Inline form buttons ── */
+    form.inline { display: inline; }
+    form.inline button { all: unset; cursor: pointer; }
+
+    /* ── Misc ── */
+    .text-muted { color: var(--muted); }
+    .text-green { color: var(--green); }
+    .text-yellow { color: var(--yellow); }
+    .text-pink { color: var(--pink); }
+    .gap-top { margin-top: 24px; }
+    .gap-top-sm { margin-top: 12px; }
+    hr.dim { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand"><span>>_ </span>TTS</div>
+  <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}class="active"{% endif %}>dashboard</a>
+  <a href="{{ url_for('schedule') }}" {% if request.endpoint == 'schedule' %}class="active"{% endif %}>schedule</a>
+</nav>
+
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes">
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+</body>
+</html>
