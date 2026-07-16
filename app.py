@@ -306,6 +306,21 @@ def tank_detail(tank_id):
     pipelines_out = db_session.query(Pipeline).filter_by(source_tank_id=tank_id).all()
     pipelines_in  = db_session.query(Pipeline).filter_by(target_tank_id=tank_id).all()
 
+    # Resolve target/source tanks for display, and flag which outgoing
+    # pipelines can be scheduled here. A→A split routes need
+    # Scheduler.schedule_split (two pipelines at once) instead of
+    # schedule_transfer — not yet wired up to the UI, so they're excluded.
+    target_tanks = {}
+    schedulable = {}
+    split_route = {}
+    for p in pipelines_out:
+        t = db_session.get(Tank, p.target_tank_id)
+        target_tanks[p.id] = t
+        split_route[p.id] = tank.tank_type == TankType.A and t is not None and t.tank_type == TankType.A
+        schedulable[p.id] = p.active and not split_route[p.id]
+
+    source_tanks = {p.id: db_session.get(Tank, p.source_tank_id) for p in pipelines_in}
+
     pipeline_ids = [p.id for p in pipelines_out]
     transfers = (
         db_session.query(Transfer)
@@ -319,6 +334,10 @@ def tank_detail(tank_id):
         tank=tank,
         pipelines_out=pipelines_out,
         pipelines_in=pipelines_in,
+        target_tanks=target_tanks,
+        source_tanks=source_tanks,
+        schedulable=schedulable,
+        split_route=split_route,
         transfers=transfers,
         today=date.today(),
         TankStatus=TankStatus,
@@ -327,6 +346,28 @@ def tank_detail(tank_id):
 
 
 # ── Actions ───────────────────────────────────────────────────────────────────
+
+@app.route("/pipelines/<int:pipeline_id>/schedule", methods=["POST"])
+def schedule_transfer(pipeline_id):
+    scheduled_date_raw = request.form.get("scheduled_date")
+    pct_raw = request.form.get("transfer_percentage")
+
+    try:
+        scheduled_date = date.fromisoformat(scheduled_date_raw)
+        transfer_percentage = float(pct_raw)
+    except (TypeError, ValueError):
+        flash("Enter a valid date and percentage.", "error")
+        return redirect(request.referrer or url_for("dashboard"))
+
+    result = Scheduler.schedule_transfer(pipeline_id, transfer_percentage, scheduled_date)
+    if result.success:
+        db_session.commit()
+        flash(f"Transfer scheduled for {scheduled_date}.", "success")
+    else:
+        flash(f"Could not schedule: {result.reason}", "error")
+
+    return redirect(request.referrer or url_for("dashboard"))
+
 
 @app.route("/transfers/<int:transfer_id>/execute", methods=["POST"])
 def execute_transfer(transfer_id):
