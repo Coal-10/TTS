@@ -7,6 +7,10 @@ inoculation transfers. It tracks tank state, valid transfer routes
 This system does **not** track actual algae growth — `growth_duration` is
 scheduler metadata only.
 
+**Using the app day to day, not developing it?** See the
+[Operator's Guide](docs/user_guide.md) instead — this README is for
+setting up and running the project.
+
 For the full domain model and design rules, read, in order:
 
 1. [`CLAUDE.md`](CLAUDE.md) — core data model (`Tank`, `Pipeline`, `Transfer`), scope boundaries
