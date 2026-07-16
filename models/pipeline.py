@@ -86,6 +86,11 @@ class Pipeline(Base):
         )
 
     @classmethod
+    def get_all_active(cls) -> list["Pipeline"]:
+        from db import db_session
+        return db_session.query(cls).filter(cls.active.is_(True)).all()
+
+    @classmethod
     def get_by_tank(cls, tank_id: int) -> list["Pipeline"]:
         from db import db_session
         return (

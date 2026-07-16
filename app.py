@@ -6,7 +6,6 @@ from models.tank import Tank, TankStatus, TankType
 from models.pipeline import Pipeline, VALID_ROUTES
 from models.transfer import Transfer, TransferStatus
 from scheduler import Scheduler
-import proposals as mock_proposals
 
 app = Flask(__name__)
 app.secret_key = "tts-dev"
@@ -240,8 +239,8 @@ def production():
 
 
 # ── Auto-scheduler review ───────────────────────────────────────────────────
-# Two tabs sharing the same mocked proposals/blockers: cards (AutoSchedulerCards)
-# and a full-facility lineage overlay (AutoSchedulerLineage).
+# Two tabs sharing the same live-computed proposals/conflicts/blockers
+# (Scheduler.propose_transfers): cards and a full-facility lineage overlay.
 
 @app.route("/auto-scheduler")
 def auto_scheduler():
@@ -251,11 +250,13 @@ def auto_scheduler():
 
     all_tanks = db_session.query(Tank).all()
     tank_by_id = {t.id: t for t in all_tanks}
-    all_pipelines = db_session.query(Pipeline).all()
-    active_pipelines = [p for p in all_pipelines if p.active]
+    pipeline_map = {p.id: p for p in db_session.query(Pipeline).all()}
+    active_pipelines = Pipeline.get_all_active()
 
-    proposals = mock_proposals.get_mock_proposals(active_pipelines, tank_by_id, count=6)
-    blockers = mock_proposals.get_mock_blockers(all_tanks)
+    proposal_set = Scheduler.propose_transfers(as_of_date=date.today())
+    proposals = proposal_set.proposals
+    conflicts = proposal_set.conflicts
+    blockers = proposal_set.blockers
 
     # Column layout for the lineage overlay: PBR / A / B / C.
     cols = [
@@ -282,22 +283,26 @@ def auto_scheduler():
     proposal_lines = []
     proposal_count_by_tank = {}
     for p in proposals:
-        s = layout.get(p["source"].id)
-        tgt = layout.get(p["target"].id) if p["target"] else None
-        if s and tgt:
-            proposal_lines.append({
-                "x1": s["x"] + s["w"] + 2, "y1": s["cy"], "x2": tgt["x"] - 2, "y2": tgt["cy"],
-                "mid_x": (s["x"] + s["w"] + 2 + tgt["x"] - 2) / 2, "mid_y": s["cy"], "pct": p["pct"],
-            })
-        proposal_count_by_tank[p["source"].id] = proposal_count_by_tank.get(p["source"].id, 0) + 1
-        if p["target"]:
-            proposal_count_by_tank[p["target"].id] = proposal_count_by_tank.get(p["target"].id, 0) + 1
+        target_ids = [p.target_tank_id] + ([p.target_tank_id_2] if p.is_split else [])
+        s = layout.get(p.source_tank_id)
+        for target_id in target_ids:
+            tgt = layout.get(target_id)
+            if s and tgt:
+                proposal_lines.append({
+                    "x1": s["x"] + s["w"] + 2, "y1": s["cy"], "x2": tgt["x"] - 2, "y2": tgt["cy"],
+                    "mid_x": (s["x"] + s["w"] + 2 + tgt["x"] - 2) / 2, "mid_y": s["cy"], "pct": p.percentage,
+                })
+            proposal_count_by_tank[target_id] = proposal_count_by_tank.get(target_id, 0) + 1
+        proposal_count_by_tank[p.source_tank_id] = proposal_count_by_tank.get(p.source_tank_id, 0) + len(target_ids)
 
     return render_template(
         "auto_scheduler.html",
         view=view,
         proposals=proposals,
+        conflicts=conflicts,
         blockers=blockers,
+        tank_by_id=tank_by_id,
+        pipeline_map=pipeline_map,
         layout_tanks=[t for t in all_tanks if t.id in layout],
         layout=layout,
         lines=lines,
@@ -497,6 +502,36 @@ def schedule_split():
     return redirect(request.referrer or url_for("dashboard"))
 
 
+@app.route("/proposals/accept-all", methods=["POST"])
+def accept_all_proposals():
+    # Recomputed fresh server-side rather than trusting anything the client
+    # submitted — proposals are never persisted, so "accept all" means
+    # "accept whatever's actually still proposed right now".
+    proposal_set = Scheduler.propose_transfers(as_of_date=date.today())
+
+    accepted, failed = 0, 0
+    for p in proposal_set.proposals:
+        if p.is_split:
+            result = Scheduler.schedule_split(p.pipeline_id, p.pipeline_id_2, p.suggested_date)
+        else:
+            result = Scheduler.schedule_transfer(p.pipeline_id, p.percentage, p.suggested_date)
+        if result.success:
+            accepted += 1
+        else:
+            failed += 1
+
+    if accepted:
+        db_session.commit()
+    if accepted and not failed:
+        flash(f"Accepted {accepted} proposal(s).", "success")
+    elif accepted:
+        flash(f"Accepted {accepted} proposal(s); {failed} could not be scheduled.", "warning")
+    else:
+        flash("No proposals could be accepted.", "error")
+
+    return redirect(request.referrer or url_for("dashboard"))
+
+
 @app.route("/transfers/<int:transfer_id>/execute", methods=["POST"])
 def execute_transfer(transfer_id):
     executed_date = request.form.get("executed_date")
@@ -598,11 +633,11 @@ def schedule():
             "bands": compute_availability_bands(t, transfers, pipeline_map, window_start, window_end),
         })
 
-    proposals = mock_proposals.get_mock_proposals(
-        [p for p in all_pipelines if p.source_tank_id in donor_ids],
-        tank_by_id,
-    )
-    proposal_markers = [p for p in proposals if window_start <= p["suggested_date"] < window_end]
+    proposal_set = Scheduler.propose_transfers(as_of_date=today)
+    proposal_markers = [
+        p for p in proposal_set.proposals
+        if p.source_tank_id in donor_ids and window_start <= p.suggested_date < window_end
+    ]
 
     scheduled_transfers = (
         db_session.query(Transfer)
@@ -621,6 +656,7 @@ def schedule():
         proposal_markers=proposal_markers,
         scheduled_transfers=scheduled_transfers,
         pipeline_map=pipeline_map,
+        tank_by_id=tank_by_id,
         TankStatus=TankStatus,
         TransferStatus=TransferStatus,
     )

@@ -22,10 +22,15 @@
   <span class="text-muted" style="font-family:var(--mono); font-size:11px;">
     {{ rows | selectattr('kind', 'equalto', 'tank') | list | length }} TANKS &middot; {{ total_days }}D WINDOW
   </span>
-  <span style="margin-left:auto; display:flex; gap:6px;">
-    <button class="btn btn-gray" type="button" disabled title="not yet implemented — proposals are static/mocked for now">REJECT</button>
-    <button class="btn btn-gray" type="button" disabled title="not yet implemented — proposals are static/mocked for now">REJIG</button>
-    <button class="btn btn-blue" type="button" disabled title="not yet implemented — proposals are static/mocked for now">ACCEPT ALL</button>
+  <span style="margin-left:auto; display:flex; gap:6px; align-items:center;">
+    <span class="text-muted" style="font-family:var(--mono); font-size:10px;" title="proposals are computed fresh each visit — just don't accept ones you don't want">REJECT: skip it</span>
+    {% if proposal_markers %}
+      <form method="POST" action="{{ url_for('accept_all_proposals') }}">
+        <button class="btn btn-blue" type="submit">ACCEPT ALL ({{ proposal_markers | length }})</button>
+      </form>
+    {% else %}
+      <button class="btn btn-gray" type="button" disabled>ACCEPT ALL</button>
+    {% endif %}
   </span>
 </div>
 
@@ -66,9 +71,10 @@
               <div title="{{ band.kind }} · {{ band.start }} to {{ band.end }}" style="position:absolute; top:1px; bottom:1px; left:{{ left_pct }}%; width:{{ width_pct }}%; background:{{ BAND_FILL[band.kind] }}; border:1px solid {{ BAND_BORDER.get(band.kind, 'transparent') }}; border-radius:2px; box-sizing:border-box;"></div>
             {% endfor %}
             {% for p in proposal_markers %}
-              {% if p.source.id == t.id %}
+              {% if p.source_tank_id == t.id %}
                 {% set marker_pct = ((p.suggested_date - window_start).days / total_days * 100) %}
-                <div title="proposed: {{ t.name }} &rarr; {{ p.target.name if p.target else '?' }} &middot; {{ p.suggested_date }} &middot; {{ p.pct }}% &middot; {{ p.reason }}"
+                {% set target = tank_by_id.get(p.target_tank_id) %}
+                <div title="proposed: {{ t.name }} &rarr; {{ target.name if target else '?' }}{{ ' + ' ~ tank_by_id.get(p.target_tank_id_2).name if p.is_split and tank_by_id.get(p.target_tank_id_2) else '' }} &middot; {{ p.suggested_date }} &middot; {{ p.percentage }}% &middot; {{ p.reason }}"
                      style="position:absolute; top:-2px; bottom:-2px; left:{{ marker_pct }}%; width:3px; background:var(--blue); border-radius:1px;"></div>
               {% endif %}
             {% endfor %}
