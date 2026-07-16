@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from flask import Flask, render_template, redirect, url_for, request, flash
+from sqlalchemy import func
 from db import db_session, init_db
 from models.tank import Tank, TankStatus, TankType
 from models.pipeline import Pipeline, VALID_ROUTES
@@ -10,6 +11,18 @@ import proposals as mock_proposals
 app = Flask(__name__)
 app.secret_key = "tts-dev"
 app.jinja_env.globals["timedelta"] = timedelta
+
+# Per-type defaults for the new-tank form (docs/tank_types.md) — a UI
+# prefill convenience only. Every field stays editable/overridable, per
+# CLAUDE.md: "They can be overridden per tank instance if the physical
+# tank differs from the type default."
+TANK_TYPE_DEFAULTS = {
+    TankType.TWENTY_L: {"capacity": 20,    "max_transfers": 4,  "growth_duration": 7,  "inter_transfer_wait": 7},
+    TankType.PBR:      {"capacity": 200,   "max_transfers": 4,  "growth_duration": 28, "inter_transfer_wait": 7},
+    TankType.A:        {"capacity": 2000,  "max_transfers": 1,  "growth_duration": 10, "inter_transfer_wait": 0},
+    TankType.B:        {"capacity": 5000,  "max_transfers": 3,  "growth_duration": 7,  "inter_transfer_wait": 4},
+    TankType.C:        {"capacity": 40000, "max_transfers": 99, "growth_duration": 0,  "inter_transfer_wait": 0},
+}
 
 
 @app.teardown_appcontext
@@ -292,6 +305,52 @@ def auto_scheduler():
         proposal_count_by_tank=proposal_count_by_tank,
         TankStatus=TankStatus,
     )
+
+
+# ── New tank ─────────────────────────────────────────────────────────────────
+
+@app.route("/tanks/new", methods=["GET", "POST"])
+def new_tank():
+    if request.method == "GET":
+        selected_type = request.args.get("type")
+        defaults = TANK_TYPE_DEFAULTS.get(TankType.__members__.get(selected_type))
+        return render_template(
+            "tank_new.html",
+            TankType=TankType,
+            selected_type=selected_type,
+            defaults=defaults,
+        )
+
+    name = (request.form.get("name") or "").strip()
+    tank_type = TankType.__members__.get(request.form.get("tank_type"))
+
+    if not name or not tank_type:
+        flash("Name and tank type are required.", "error")
+        return redirect(url_for("new_tank"))
+
+    try:
+        capacity = float(request.form.get("capacity"))
+        max_transfers = int(request.form.get("max_transfers"))
+        growth_duration = int(request.form.get("growth_duration"))
+        inter_transfer_wait = int(request.form.get("inter_transfer_wait") or 0)
+    except (TypeError, ValueError):
+        flash("Capacity, max transfers, growth duration, and wait must be numbers.", "error")
+        return redirect(url_for("new_tank", type=tank_type.name))
+
+    next_id = (db_session.query(func.max(Tank.id)).scalar() or 0) + 1
+    tank = Tank(
+        id=next_id,
+        name=name,
+        tank_type=tank_type,
+        capacity=capacity,
+        max_transfers=max_transfers,
+        growth_duration=growth_duration,
+        inter_transfer_wait=inter_transfer_wait,
+    )
+    db_session.add(tank)
+    db_session.commit()
+    flash(f"Tank '{tank.name}' created.", "success")
+    return redirect(url_for("tank_detail", tank_id=tank.id))
 
 
 # ── Tank detail ───────────────────────────────────────────────────────────────
