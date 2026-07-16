@@ -4,10 +4,10 @@
 
 {% block content %}
 
-<div style="display:flex; align-items:baseline; gap:16px; margin-bottom:12px;">
+<div style="display:flex; align-items:baseline; gap:16px; margin-bottom:12px; flex-wrap:wrap;">
   <p class="hand" style="font-size:24px;">auto-scheduler &middot; proposal review</p>
   <span class="text-muted" style="font-family:var(--mono); font-size:11px; letter-spacing:0.05em;">
-    {{ proposals | length }} PROPOSALS &middot; {{ blockers | length }} BLOCKERS &middot; STATIC / MOCKED (no real scheduling algorithm yet)
+    {{ proposals | length }} PROPOSALS &middot; {{ conflicts | length }} CONFLICTS &middot; {{ blockers | length }} BLOCKERS
   </span>
   <span style="margin-left:auto; display:flex; gap:0; border:1px solid var(--border); border-radius:4px; overflow:hidden;">
     <a href="{{ url_for('auto_scheduler', view='cards') }}" style="padding:5px 14px; font-family:var(--mono); font-size:11px; letter-spacing:0.05em; {{ 'background:var(--text); color:var(--card);' if view == 'cards' else 'color:var(--muted);' }}">CARDS</a>
@@ -19,49 +19,67 @@
 
   {% if proposals %}
     {% for p in proposals %}
-      {% set checks = [
-        {'ok': p.source.status.value == 'available', 'label': p.source.name ~ ' status: ' ~ (p.source.status.value | upper)},
-        {'ok': p.target is not none and p.target.status.value == 'available', 'label': (p.target.name ~ ' can receive') if p.target else 'target tank unknown'},
-        {'ok': true, 'label': 'inter-transfer wait satisfied (' ~ p.source.inter_transfer_wait ~ 'd)'},
-        {'ok': true, 'label': 'pipeline active'},
-      ] %}
-      {% set ns = namespace(all_ok=true) %}
-      {% for c in checks %}{% if not c.ok %}{% set ns.all_ok = false %}{% endif %}{% endfor %}
-      {% set all_ok = ns.all_ok %}
-      <div class="card" style="margin-bottom:10px; display:grid; grid-template-columns:180px 1fr 140px; gap:16px; align-items:center; {{ 'border-color:var(--pink);' if not all_ok else '' }}">
+      {% set source = tank_by_id.get(p.source_tank_id) %}
+      {% set target = tank_by_id.get(p.target_tank_id) %}
+      {% set target2 = tank_by_id.get(p.target_tank_id_2) if p.is_split else none %}
+      <div class="card" style="margin-bottom:10px; display:grid; grid-template-columns:180px 1fr 140px; gap:16px; align-items:center;">
         <svg viewBox="0 0 180 80" style="width:180px; height:70px;">
-          {{ m.tank_icon(p.source, x=0, y=10) }}
+          {{ m.tank_icon(source, x=0, y=10) }}
           {{ m.pipe(70, 36, 120, 36, stroke='var(--blue)', w=1.5, arrow=True, dashed=True) }}
-          <text x="95" y="28" font-family="var(--mono)" font-size="8" fill="var(--blue)" text-anchor="middle">{{ p.pct }}%</text>
-          {% if p.target %}
-            {{ m.tank_icon(p.target, x=125, y=4) }}
-          {% endif %}
+          <text x="95" y="28" font-family="var(--mono)" font-size="8" fill="var(--blue)" text-anchor="middle">{{ p.percentage }}%</text>
+          {% if target %}{{ m.tank_icon(target, x=125, y=4) }}{% endif %}
         </svg>
         <div>
-          <div style="display:flex; align-items:baseline; gap:10px;">
-            <span class="hand" style="font-size:22px;">{{ p.source.name }} &rarr; {{ p.target.name if p.target else '?' }}</span>
-            <span class="text-muted" style="font-family:var(--mono); font-size:10px;">PROPOSAL &middot; {{ p.suggested_date }}</span>
+          <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+            <span class="hand" style="font-size:22px;">
+              {{ source.name if source else '?' }} &rarr; {{ target.name if target else '?' }}{% if target2 %} + {{ target2.name }}{% endif %}
+            </span>
+            <span class="text-muted" style="font-family:var(--mono); font-size:10px;">
+              {{ 'SPLIT' if p.is_split else 'PROPOSAL' }} &middot; {{ p.suggested_date }}
+            </span>
           </div>
-          <div style="font-family:var(--mono); font-size:11px; margin-top:2px;">{{ p.pct }}% transfer</div>
+          <div style="font-family:var(--mono); font-size:11px; margin-top:2px;">{{ p.percentage }}% transfer{% if p.is_split %} to each{% endif %}</div>
           <div class="hand" style="font-size:15px; color:var(--muted); margin-top:2px;">{{ p.reason }}</div>
-          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:2px 12px; margin-top:6px;">
-            {% for c in checks %}
-              <div style="display:flex; align-items:center; gap:4px; font-family:var(--mono); font-size:10px;">
-                <span style="width:11px; height:11px; border-radius:50%; background:{{ 'var(--green)' if c.ok else 'var(--pink)' }}; color:var(--card); display:inline-flex; align-items:center; justify-content:center; font-size:8px; font-weight:700;">{{ '✓' if c.ok else '!' }}</span>
-                <span style="color:{{ 'var(--muted)' if c.ok else 'var(--pink)' }};">{{ c.label }}</span>
-              </div>
-            {% endfor %}
-          </div>
         </div>
         <div style="display:flex; flex-direction:column; gap:6px;">
-          <button class="btn" type="button" disabled title="not yet implemented — proposals are static/mocked for now" style="background:var(--text); color:var(--card); border-color:var(--text);">ACCEPT</button>
-          <button class="btn btn-gray" type="button" disabled title="not yet implemented">DEFER</button>
-          <button class="btn btn-gray" type="button" disabled title="not yet implemented">REJECT</button>
+          {% if p.is_split %}
+            <form method="POST" action="{{ url_for('schedule_split') }}">
+              <input type="hidden" name="pipeline_id_1" value="{{ p.pipeline_id }}">
+              <input type="hidden" name="pipeline_id_2" value="{{ p.pipeline_id_2 }}">
+              <input type="hidden" name="scheduled_date" value="{{ p.suggested_date }}">
+              <button type="submit" class="btn" style="width:100%; background:var(--text); color:var(--card); border-color:var(--text);">ACCEPT</button>
+            </form>
+          {% else %}
+            <form method="POST" action="{{ url_for('schedule_transfer', pipeline_id=p.pipeline_id) }}">
+              <input type="hidden" name="scheduled_date" value="{{ p.suggested_date }}">
+              <input type="hidden" name="transfer_percentage" value="{{ p.percentage }}">
+              <button type="submit" class="btn" style="width:100%; background:var(--text); color:var(--card); border-color:var(--text);">ACCEPT</button>
+            </form>
+          {% endif %}
+          <span class="text-muted" style="font-size:10px; text-align:center;" title="proposals are computed fresh each visit — just don't accept ones you don't want">skip &middot; no action needed</span>
         </div>
       </div>
     {% endfor %}
   {% else %}
     <p class="text-muted">No proposals right now.</p>
+  {% endif %}
+
+  {% if conflicts %}
+    <p class="hand" style="font-size:20px; color:var(--yellow); margin-top:20px; margin-bottom:8px;">conflicts &mdash; needs a human decision</p>
+    {% for c in conflicts %}
+      {% set tank = tank_by_id.get(c.tank_id) %}
+      <div class="card" style="margin-bottom:8px; border-color:var(--yellow);">
+        <div class="hand" style="font-size:18px;">{{ tank.name if tank else '?' }}</div>
+        <div class="text-muted" style="font-size:12px; margin-bottom:6px;">{{ c.reason }}</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; font-family:var(--mono); font-size:11px;">
+          {% for pid in c.candidate_pipeline_ids %}
+            {% set pl = pipeline_map.get(pid) %}
+            {% set pl_target = tank_by_id.get(pl.target_tank_id) if pl else none %}
+            <span class="text-muted">&rarr; {{ pl_target.name if pl_target else 'tank #' ~ (pl.target_tank_id if pl else '?') }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
   {% endif %}
 
 {% else %}
@@ -112,19 +130,32 @@
       <p class="hand" style="font-size:20px; margin-bottom:6px;">proposals</p>
       <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:16px;">
         {% for p in proposals %}
+          {% set source = tank_by_id.get(p.source_tank_id) %}
+          {% set target = tank_by_id.get(p.target_tank_id) %}
           <div class="card" style="padding:8px 10px; font-family:var(--mono); font-size:11px;">
             <div style="display:flex; justify-content:space-between;">
-              <span>{{ p.source.name }} &rarr; {{ p.target.name if p.target else '?' }}</span>
-              <span style="color:var(--blue); font-weight:600;">{{ p.pct }}%</span>
+              <span>{{ source.name if source else '?' }} &rarr; {{ target.name if target else '?' }}{% if p.is_split %}+{% endif %}</span>
+              <span style="color:var(--blue); font-weight:600;">{{ p.percentage }}%</span>
             </div>
             <div class="text-muted" style="font-size:10px;">{{ p.suggested_date }}</div>
           </div>
         {% endfor %}
       </div>
-      <p class="hand" style="font-size:18px; color:var(--pink); margin-bottom:6px;">blockers</p>
+      <p class="hand" style="font-size:18px; color:var(--yellow); margin-bottom:6px;">conflicts</p>
+      {% for c in conflicts %}
+        {% set tank = tank_by_id.get(c.tank_id) %}
+        <div style="border-left:2px solid var(--yellow); padding-left:8px; margin-bottom:8px; font-family:var(--mono); font-size:11px;">
+          <div style="font-weight:500;">{{ tank.name if tank else '?' }}</div>
+          <div class="text-muted">{{ c.reason }}</div>
+        </div>
+      {% else %}
+        <p class="text-muted" style="font-size:12px;">No conflicts.</p>
+      {% endfor %}
+      <p class="hand" style="font-size:18px; color:var(--pink); margin-bottom:6px; margin-top:12px;">blockers</p>
       {% for b in blockers %}
+        {% set tank = tank_by_id.get(b.tank_id) %}
         <div style="border-left:2px solid var(--pink); padding-left:8px; margin-bottom:8px; font-family:var(--mono); font-size:11px;">
-          <div style="font-weight:500;">{{ b.tank.name }}</div>
+          <div style="font-weight:500;">{{ tank.name if tank else '?' }}</div>
           <div class="text-muted">{{ b.reason }}</div>
         </div>
       {% else %}

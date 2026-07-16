@@ -1,10 +1,12 @@
 """
 Demo seed: one full pipeline from 20L → PBR → A → B → C with a mix of
 completed (historical) and scheduled (upcoming) transfers. transfers_used
-is incremented at schedule-time (matching Scheduler.schedule_transfer), so
-PBR-2 (manually seeded), A-1, and B-1 all end up in CLEANING once their
-scheduled transfers fill max_transfers — three different needs-attention
-examples.
+is incremented only for COMPLETED transfers (matching
+Scheduler.execute_transfer — scheduling alone doesn't consume capacity),
+so PBR-2 (manually seeded) is the sole "needs attention" (CLEANING)
+example; A-1 and B-1 stay AVAILABLE with pending scheduled transfers,
+which is exactly the state the auto-scheduler's duplicate-proposal check
+is meant to see.
 
 Timeline anchored to today (2026-05-01):
   Apr 10 — 20L-1 + 20L-2 first donation to PBR-1  [COMPLETED]
@@ -81,9 +83,9 @@ db_session.flush()
 
 # ── Transfers ───────────────────────��─────────────────────────────���───────────
 
-# Mirrors Scheduler.schedule_transfer / execute_transfer side effects:
-# transfers_used is incremented once at schedule-time (whether or not the
-# transfer later executes), and last_transfer_date is set on execution.
+# Mirrors Scheduler.execute_transfer's side effects: transfers_used only
+# increments (and last_transfer_date only updates) for COMPLETED transfers
+# — scheduling alone doesn't consume capacity or affect tank status.
 def make_transfer(source_tank, pipeline_id, pct, sched, executed=None,
                   status=TransferStatus.SCHEDULED, tid=None):
     t = Transfer(
@@ -95,8 +97,8 @@ def make_transfer(source_tank, pipeline_id, pct, sched, executed=None,
         status=status,
     )
     db_session.add(t)
-    source_tank.increment_transfers()
     if status == TransferStatus.COMPLETED:
+        source_tank.increment_transfers()
         source_tank.last_transfer_date = executed
     return t
 
@@ -119,12 +121,11 @@ make_transfer(twenty_l_2, p_20l2_pbr1.id, 95.0, date(2026, 5, 8))
 # May 08 — PBR-1 first donation to A-1 (scheduled, PBR ready 28d after Apr 10)
 make_transfer(pbr_1, p_pbr1_a1.id, 90.0, date(2026, 5, 8))
 
-# May 18 — A-1 → B-1 (scheduled, A ready 10d after May 8; A-1 hits
-# max_transfers=1 on scheduling, so it flips to CLEANING immediately)
+# May 18 — A-1 → B-1 (scheduled, A ready 10d after May 8; stays AVAILABLE
+# until this actually executes)
 make_transfer(a_1, p_a1_b1.id, 100.0, date(2026, 5, 18))
 
-# May 25–Jun 02 — B-1 three harvests → C-1 (hits max_transfers=3 on the
-# third scheduling call, so it flips to CLEANING immediately)
+# May 25–Jun 02 — B-1 three harvests → C-1 (stays AVAILABLE until executed)
 make_transfer(b_1, p_b1_c1.id, 80.0,  date(2026, 5, 25))
 make_transfer(b_1, p_b1_c1.id, 80.0,  date(2026, 5, 29))
 make_transfer(b_1, p_b1_c1.id, 100.0, date(2026, 6, 2))
