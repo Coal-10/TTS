@@ -198,6 +198,28 @@ def test_is_wait_elapsed_true_when_wait_is_zero():
     assert tank.is_wait_elapsed(date(2026, 5, 1)) is True
 
 
+# --- ready_in_days ---
+
+def test_ready_in_days_zero_when_no_previous_transfer():
+    tank = make_tank(inter_transfer_wait=4, last_transfer_date=None)
+    assert tank.ready_in_days(date(2026, 5, 10)) == 0
+
+
+def test_ready_in_days_zero_when_wait_elapsed():
+    tank = make_tank(inter_transfer_wait=4, last_transfer_date=date(2026, 5, 1))
+    assert tank.ready_in_days(date(2026, 5, 5)) == 0
+
+
+def test_ready_in_days_counts_remaining_days():
+    tank = make_tank(inter_transfer_wait=7, last_transfer_date=date(2026, 5, 1))
+    assert tank.ready_in_days(date(2026, 5, 4)) == 4
+
+
+def test_ready_in_days_never_negative():
+    tank = make_tank(inter_transfer_wait=4, last_transfer_date=date(2026, 5, 1))
+    assert tank.ready_in_days(date(2026, 5, 20)) == 0
+
+
 # --- __repr__ ---
 
 def test_repr_format():

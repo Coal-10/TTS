@@ -5,6 +5,7 @@ from models.tank import Tank, TankStatus, TankType
 from models.pipeline import Pipeline
 from models.transfer import Transfer, TransferStatus
 from scheduler import Scheduler
+import proposals as mock_proposals
 
 app = Flask(__name__)
 app.secret_key = "tts-dev"
@@ -14,6 +15,75 @@ app.jinja_env.globals["timedelta"] = timedelta
 @app.teardown_appcontext
 def shutdown_session(exception=None):
     db_session.remove()
+
+
+# ── Availability bands ──────────────────────────────────────────────────────
+# Ports computeBands() from design/wireframes/schedule-views.jsx: walks each
+# day in [window_start, window_end) and marks free/growing/cooldown/cleaning/
+# offline from real Transfer history + Tank.growth_duration/inter_transfer_wait,
+# then compresses consecutive same-state days into bands.
+
+def compute_availability_bands(tank, transfers, pipeline_map, window_start, window_end):
+    days_count = (window_end - window_start).days
+    if days_count <= 0:
+        return []
+
+    if tank.status == TankStatus.MAINTENANCE:
+        return [{"start": window_start, "end": window_end, "kind": "offline"}]
+
+    days = ["free"] * days_count
+
+    def day_index(d):
+        return (d - window_start).days
+
+    incoming = [
+        t for t in transfers
+        if pipeline_map.get(t.pipeline_id)
+        and pipeline_map[t.pipeline_id].target_tank_id == tank.id
+    ]
+    outgoing = [
+        t for t in transfers
+        if pipeline_map.get(t.pipeline_id)
+        and pipeline_map[t.pipeline_id].source_tank_id == tank.id
+    ]
+
+    for t in incoming:
+        start = day_index(t.scheduled_date)
+        for i in range(0, tank.growth_duration + 1):
+            d = start + i
+            if 0 <= d < days_count and days[d] == "free":
+                days[d] = "growing"
+
+    for t in outgoing:
+        start = day_index(t.scheduled_date)
+        for i in range(1, tank.inter_transfer_wait + 1):
+            d = start + i
+            if 0 <= d < days_count and days[d] == "free":
+                days[d] = "cooldown"
+
+    if tank.status == TankStatus.CLEANING:
+        today_idx = day_index(date.today())
+        for i in range(max(0, today_idx - 4), min(days_count, today_idx + 4)):
+            days[i] = "cleaning"
+
+    bands = []
+    cur_kind = days[0]
+    cur_start = 0
+    for i in range(1, days_count):
+        if days[i] != cur_kind:
+            bands.append({
+                "start": window_start + timedelta(days=cur_start),
+                "end": window_start + timedelta(days=i),
+                "kind": cur_kind,
+            })
+            cur_kind = days[i]
+            cur_start = i
+    bands.append({
+        "start": window_start + timedelta(days=cur_start),
+        "end": window_end,
+        "kind": cur_kind,
+    })
+    return bands
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -40,6 +110,187 @@ def dashboard():
         today=today,
         TankStatus=TankStatus,
         TransferStatus=TransferStatus,
+    )
+
+
+# ── Pre-production ───────────────────────────────────────────────────────────
+
+@app.route("/pre-production")
+def pre_production():
+    today = date.today()
+    all_tanks = db_session.query(Tank).all()
+    tank_by_id = {t.id: t for t in all_tanks}
+    pipeline_map = {p.id: p for p in db_session.query(Pipeline).all()}
+
+    scheduled = (
+        db_session.query(Transfer)
+        .filter(Transfer.status == TransferStatus.SCHEDULED)
+        .order_by(Transfer.scheduled_date)
+        .all()
+    )
+    next_by_source_tank = {}
+    for t in scheduled:
+        p = pipeline_map.get(t.pipeline_id)
+        if p and p.source_tank_id not in next_by_source_tank:
+            next_by_source_tank[p.source_tank_id] = (t, p)
+
+    def sort_key(t):
+        order = {TankStatus.AVAILABLE: 0, TankStatus.CLEANING: 2, TankStatus.MAINTENANCE: 3}
+        return (order.get(t.status, 1), t.name)
+
+    twenty_l = sorted((t for t in all_tanks if t.tank_type == TankType.TWENTY_L), key=sort_key)
+    pbrs = sorted((t for t in all_tanks if t.tank_type == TankType.PBR), key=sort_key)
+
+    return render_template(
+        "pre_production.html",
+        twenty_l=twenty_l,
+        pbrs=pbrs,
+        tank_by_id=tank_by_id,
+        next_by_source_tank=next_by_source_tank,
+        today=today,
+        TankStatus=TankStatus,
+    )
+
+
+# ── Production ────────────────────────────────────────────────────────────────
+
+@app.route("/production")
+def production():
+    today = date.today()
+    all_tanks = db_session.query(Tank).all()
+    tank_by_id = {t.id: t for t in all_tanks}
+    a_tanks = sorted((t for t in all_tanks if t.tank_type == TankType.A), key=lambda t: t.name)
+    b_tanks = sorted((t for t in all_tanks if t.tank_type == TankType.B), key=lambda t: t.name)
+    c_tanks = sorted((t for t in all_tanks if t.tank_type == TankType.C), key=lambda t: t.name)
+    a_ids = {t.id for t in a_tanks}
+    b_ids = {t.id for t in b_tanks}
+    c_ids = {t.id for t in c_tanks}
+
+    all_pipelines = db_session.query(Pipeline).all()
+    pipeline_map = {p.id: p for p in all_pipelines}
+    active_pipelines = [p for p in all_pipelines if p.active]
+
+    # Tree layout: A row, B row, C tanks fanned out under their feeding B.
+    layout = {}
+    a_y, b_y, c_y = 70, 230, 400
+    for i, t in enumerate(a_tanks):
+        layout[t.id] = {"x": 70 + i * 140, "y": a_y}
+    for i, t in enumerate(b_tanks):
+        layout[t.id] = {"x": 70 + i * 140, "y": b_y}
+
+    c_by_b = {}
+    for p in active_pipelines:
+        if p.source_tank_id in b_ids and p.target_tank_id in c_ids:
+            c_by_b.setdefault(p.source_tank_id, []).append(p.target_tank_id)
+    for b_id, fed_c_ids in c_by_b.items():
+        bx = layout[b_id]["x"]
+        for ci, c_id in enumerate(fed_c_ids):
+            layout[c_id] = {"x": bx - 30 + ci * 30, "y": c_y + (ci % 2) * 22}
+    placed_c_ids = {cid for ids in c_by_b.values() for cid in ids}
+    for i, t in enumerate(c for c in c_tanks if c.id not in placed_c_ids):
+        layout[t.id] = {"x": 700 + i * 40, "y": c_y}
+
+    lines = []
+    for p in active_pipelines:
+        s = layout.get(p.source_tank_id)
+        tgt = layout.get(p.target_tank_id)
+        if s and tgt:
+            is_split = p.source_tank_id in a_ids and p.target_tank_id in a_ids
+            lines.append({"x1": s["x"], "y1": s["y"] + 24, "x2": tgt["x"], "y2": tgt["y"] - 4, "split": is_split})
+
+    # Month agenda: transfers touching A/B/C in a window around today.
+    relevant_tank_ids = a_ids | b_ids | c_ids
+    window_start = today - timedelta(days=4)
+    window_end = today + timedelta(days=21)
+    transfers = (
+        db_session.query(Transfer)
+        .filter(Transfer.status != TransferStatus.CANCELLED)
+        .filter(Transfer.scheduled_date >= window_start, Transfer.scheduled_date <= window_end)
+        .order_by(Transfer.scheduled_date)
+        .all()
+    )
+    agenda = [
+        (t, pipeline_map[t.pipeline_id])
+        for t in transfers
+        if pipeline_map.get(t.pipeline_id)
+        and (pipeline_map[t.pipeline_id].source_tank_id in relevant_tank_ids
+             or pipeline_map[t.pipeline_id].target_tank_id in relevant_tank_ids)
+    ]
+
+    return render_template(
+        "production.html",
+        a_tanks=a_tanks, b_tanks=b_tanks, c_tanks=c_tanks,
+        layout=layout, lines=lines, agenda=agenda,
+        tank_by_id=tank_by_id, today=today,
+        TankStatus=TankStatus, TransferStatus=TransferStatus,
+    )
+
+
+# ── Auto-scheduler review ───────────────────────────────────────────────────
+# Two tabs sharing the same mocked proposals/blockers: cards (AutoSchedulerCards)
+# and a full-facility lineage overlay (AutoSchedulerLineage).
+
+@app.route("/auto-scheduler")
+def auto_scheduler():
+    view = request.args.get("view", "cards")
+    if view not in ("cards", "lineage"):
+        view = "cards"
+
+    all_tanks = db_session.query(Tank).all()
+    tank_by_id = {t.id: t for t in all_tanks}
+    all_pipelines = db_session.query(Pipeline).all()
+    active_pipelines = [p for p in all_pipelines if p.active]
+
+    proposals = mock_proposals.get_mock_proposals(active_pipelines, tank_by_id, count=6)
+    blockers = mock_proposals.get_mock_blockers(all_tanks)
+
+    # Column layout for the lineage overlay: PBR / A / B / C.
+    cols = [
+        (TankType.PBR, 100, 32), (TankType.A, 340, 44),
+        (TankType.B, 580, 60), (TankType.C, 820, 78),
+    ]
+    layout = {}
+    for tank_type, col_x, col_w in cols:
+        ts = sorted((t for t in all_tanks if t.tank_type == tank_type), key=lambda t: t.name)
+        top, slot = 130, (420 - 20) / max(1, len(ts))
+        for i, t in enumerate(ts):
+            layout[t.id] = {
+                "x": col_x, "w": col_w,
+                "y": top + i * slot + (slot - 50) / 2,
+                "cy": top + i * slot + slot / 2,
+            }
+
+    lines = []
+    for p in active_pipelines:
+        s, tgt = layout.get(p.source_tank_id), layout.get(p.target_tank_id)
+        if s and tgt:
+            lines.append({"x1": s["x"] + s["w"] + 2, "y1": s["cy"], "x2": tgt["x"] - 2, "y2": tgt["cy"]})
+
+    proposal_lines = []
+    proposal_count_by_tank = {}
+    for p in proposals:
+        s = layout.get(p["source"].id)
+        tgt = layout.get(p["target"].id) if p["target"] else None
+        if s and tgt:
+            proposal_lines.append({
+                "x1": s["x"] + s["w"] + 2, "y1": s["cy"], "x2": tgt["x"] - 2, "y2": tgt["cy"],
+                "mid_x": (s["x"] + s["w"] + 2 + tgt["x"] - 2) / 2, "mid_y": s["cy"], "pct": p["pct"],
+            })
+        proposal_count_by_tank[p["source"].id] = proposal_count_by_tank.get(p["source"].id, 0) + 1
+        if p["target"]:
+            proposal_count_by_tank[p["target"].id] = proposal_count_by_tank.get(p["target"].id, 0) + 1
+
+    return render_template(
+        "auto_scheduler.html",
+        view=view,
+        proposals=proposals,
+        blockers=blockers,
+        layout_tanks=[t for t in all_tanks if t.id in layout],
+        layout=layout,
+        lines=lines,
+        proposal_lines=proposal_lines,
+        proposal_count_by_tank=proposal_count_by_tank,
+        TankStatus=TankStatus,
     )
 
 
@@ -135,61 +386,72 @@ def discard_tank(tank_id):
     return redirect(url_for("dashboard"))
 
 
-# ── Schedule / Gantt ─────────────────────────────────────────────────────────
+# ── Schedule / auto-scheduler overlay ───────────────────────────────────────
+# Production donors only (PBR, A, B — no 20L, no C), a rolling day window
+# with real per-tank availability bands (compute_availability_bands), and
+# a mocked proposal overlay (proposals.py). Ports ScheduleAuto from
+# design/wireframes/schedule-views.jsx.
 
 @app.route("/schedule")
 def schedule():
-    from datetime import timedelta
-    from collections import defaultdict
+    today = date.today()
+    window_start = today - timedelta(days=7)
+    window_end = window_start + timedelta(days=28)
+    days = [window_start + timedelta(days=i) for i in range((window_end - window_start).days)]
 
+    all_tanks = db_session.query(Tank).all()
+    tank_by_id = {t.id: t for t in all_tanks}
+    donor_type_order = {TankType.PBR: 0, TankType.A: 1, TankType.B: 2}
+    donors = sorted(
+        (t for t in all_tanks if t.tank_type in donor_type_order),
+        key=lambda t: (donor_type_order[t.tank_type], t.name),
+    )
+    donor_ids = {t.id for t in donors}
+
+    all_pipelines = db_session.query(Pipeline).all()
+    pipeline_map = {p.id: p for p in all_pipelines}
     transfers = (
         db_session.query(Transfer)
         .filter(Transfer.status != TransferStatus.CANCELLED)
+        .all()
+    )
+
+    rows = []
+    current_type = None
+    type_labels = {TankType.PBR: "PBR · photobioreactors", TankType.A: "A · 2 000 L", TankType.B: "B · 5 000 L"}
+    for t in donors:
+        if t.tank_type != current_type:
+            current_type = t.tank_type
+            rows.append({"kind": "header", "label": type_labels[t.tank_type]})
+        rows.append({
+            "kind": "tank",
+            "tank": t,
+            "bands": compute_availability_bands(t, transfers, pipeline_map, window_start, window_end),
+        })
+
+    proposals = mock_proposals.get_mock_proposals(
+        [p for p in all_pipelines if p.source_tank_id in donor_ids],
+        tank_by_id,
+    )
+    proposal_markers = [p for p in proposals if window_start <= p["suggested_date"] < window_end]
+
+    scheduled_transfers = (
+        db_session.query(Transfer)
+        .filter(Transfer.status == TransferStatus.SCHEDULED)
         .order_by(Transfer.scheduled_date)
         .all()
     )
 
-    tanks = db_session.query(Tank).order_by(Tank.tank_type, Tank.name).all()
-    pipeline_map = {p.id: p for p in db_session.query(Pipeline).all()}
-    today = date.today()
-
-    if transfers:
-        min_date = min(t.scheduled_date for t in transfers)
-        max_date = max(t.scheduled_date for t in transfers)
-    else:
-        min_date = max_date = today
-
-    # Align to Monday
-    start = min_date - timedelta(days=min_date.weekday())
-    end   = max_date + timedelta(days=(6 - max_date.weekday()) + 7)
-
-    weeks = []
-    cur = start
-    while cur <= end:
-        weeks.append(cur)
-        cur += timedelta(weeks=1)
-
-    # gantt[tank_id][week_start] = [transfers]
-    gantt = defaultdict(lambda: defaultdict(list))
-    for t in transfers:
-        p = pipeline_map.get(t.pipeline_id)
-        if p:
-            week_start = t.scheduled_date - timedelta(days=t.scheduled_date.weekday())
-            gantt[p.source_tank_id][week_start].append(t)
-
-    # Convert to plain dicts for Jinja
-    gantt_plain = {
-        tank_id: dict(week_map)
-        for tank_id, week_map in gantt.items()
-    }
-
     return render_template(
         "schedule.html",
-        tanks=tanks,
-        weeks=weeks,
-        gantt=gantt_plain,
-        pipeline_map=pipeline_map,
+        rows=rows,
+        days=days,
         today=today,
+        window_start=window_start,
+        window_end=window_end,
+        proposal_markers=proposal_markers,
+        scheduled_transfers=scheduled_transfers,
+        pipeline_map=pipeline_map,
         TankStatus=TankStatus,
         TransferStatus=TransferStatus,
     )

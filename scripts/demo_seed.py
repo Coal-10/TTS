@@ -1,7 +1,10 @@
 """
 Demo seed: one full pipeline from 20L → PBR → A → B → C with a mix of
-completed (historical) and scheduled (upcoming) transfers, plus a PBR in
-CLEANING to show the needs-attention state.
+completed (historical) and scheduled (upcoming) transfers. transfers_used
+is incremented at schedule-time (matching Scheduler.schedule_transfer), so
+PBR-2 (manually seeded), A-1, and B-1 all end up in CLEANING once their
+scheduled transfers fill max_transfers — three different needs-attention
+examples.
 
 Timeline anchored to today (2026-05-01):
   Apr 10 — 20L-1 + 20L-2 first donation to PBR-1  [COMPLETED]
@@ -32,12 +35,10 @@ db_session.commit()
 twenty_l_1 = Tank(
     id=1, name="20L-1", tank_type=TankType.TWENTY_L,
     capacity=20.0, max_transfers=4, growth_duration=7, inter_transfer_wait=7,
-    transfers_used=2, last_transfer_date=date(2026, 4, 17),
 )
 twenty_l_2 = Tank(
     id=2, name="20L-2", tank_type=TankType.TWENTY_L,
     capacity=20.0, max_transfers=4, growth_duration=7, inter_transfer_wait=7,
-    transfers_used=2, last_transfer_date=date(2026, 4, 17),
 )
 pbr_1 = Tank(
     id=3, name="PBR-1", tank_type=TankType.PBR,
@@ -80,7 +81,10 @@ db_session.flush()
 
 # ── Transfers ───────────────────────��─────────────────────────────���───────────
 
-def make_transfer(pipeline_id, pct, sched, executed=None,
+# Mirrors Scheduler.schedule_transfer / execute_transfer side effects:
+# transfers_used is incremented once at schedule-time (whether or not the
+# transfer later executes), and last_transfer_date is set on execution.
+def make_transfer(source_tank, pipeline_id, pct, sched, executed=None,
                   status=TransferStatus.SCHEDULED, tid=None):
     t = Transfer(
         id=tid,
@@ -91,34 +95,39 @@ def make_transfer(pipeline_id, pct, sched, executed=None,
         status=status,
     )
     db_session.add(t)
+    source_tank.increment_transfers()
+    if status == TransferStatus.COMPLETED:
+        source_tank.last_transfer_date = executed
     return t
 
 # Apr 10 — first 20L donations (completed)
-make_transfer(p_20l1_pbr1.id, 95.0, date(2026, 4, 10),
+make_transfer(twenty_l_1, p_20l1_pbr1.id, 95.0, date(2026, 4, 10),
               executed=date(2026, 4, 10), status=TransferStatus.COMPLETED)
-make_transfer(p_20l2_pbr1.id, 95.0, date(2026, 4, 10),
+make_transfer(twenty_l_2, p_20l2_pbr1.id, 95.0, date(2026, 4, 10),
               executed=date(2026, 4, 10), status=TransferStatus.COMPLETED)
 
 # Apr 17 — second 20L donations (completed)
-make_transfer(p_20l1_pbr1.id, 95.0, date(2026, 4, 17),
+make_transfer(twenty_l_1, p_20l1_pbr1.id, 95.0, date(2026, 4, 17),
               executed=date(2026, 4, 17), status=TransferStatus.COMPLETED)
-make_transfer(p_20l2_pbr1.id, 95.0, date(2026, 4, 17),
+make_transfer(twenty_l_2, p_20l2_pbr1.id, 95.0, date(2026, 4, 17),
               executed=date(2026, 4, 17), status=TransferStatus.COMPLETED)
 
 # May 08 — third 20L donations (scheduled)
-make_transfer(p_20l1_pbr1.id, 95.0, date(2026, 5, 8))
-make_transfer(p_20l2_pbr1.id, 95.0, date(2026, 5, 8))
+make_transfer(twenty_l_1, p_20l1_pbr1.id, 95.0, date(2026, 5, 8))
+make_transfer(twenty_l_2, p_20l2_pbr1.id, 95.0, date(2026, 5, 8))
 
 # May 08 — PBR-1 first donation to A-1 (scheduled, PBR ready 28d after Apr 10)
-make_transfer(p_pbr1_a1.id, 90.0, date(2026, 5, 8))
+make_transfer(pbr_1, p_pbr1_a1.id, 90.0, date(2026, 5, 8))
 
-# May 18 — A-1 → B-1 (scheduled, A ready 10d after May 8)
-make_transfer(p_a1_b1.id, 100.0, date(2026, 5, 18))
+# May 18 — A-1 → B-1 (scheduled, A ready 10d after May 8; A-1 hits
+# max_transfers=1 on scheduling, so it flips to CLEANING immediately)
+make_transfer(a_1, p_a1_b1.id, 100.0, date(2026, 5, 18))
 
-# May 25–Jun 02 — B-1 three harvests → C-1
-make_transfer(p_b1_c1.id, 80.0,  date(2026, 5, 25))
-make_transfer(p_b1_c1.id, 80.0,  date(2026, 5, 29))
-make_transfer(p_b1_c1.id, 100.0, date(2026, 6, 2))
+# May 25–Jun 02 — B-1 three harvests → C-1 (hits max_transfers=3 on the
+# third scheduling call, so it flips to CLEANING immediately)
+make_transfer(b_1, p_b1_c1.id, 80.0,  date(2026, 5, 25))
+make_transfer(b_1, p_b1_c1.id, 80.0,  date(2026, 5, 29))
+make_transfer(b_1, p_b1_c1.id, 100.0, date(2026, 6, 2))
 
 db_session.commit()
 print("Demo seed complete.")

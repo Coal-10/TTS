@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Production{% endblock %}
+{% import "_macros.html" as m %}
+
+{% block content %}
+
+<p class="section-title">Production &middot; A &rarr; B &rarr; C lineage</p>
+
+<div style="display:flex; gap:20px; align-items:flex-start;">
+
+  {# ── Lineage tree ── #}
+  <div class="card" style="flex:1; min-width:0;">
+    <svg viewBox="0 0 800 480" style="width:100%; height:auto;">
+      <line x1="10" y1="46" x2="790" y2="46" stroke="var(--text)" stroke-opacity="0.2" />
+      <text x="10" y="40" class="hand" font-size="18" fill="var(--text)">A &middot; 2000L</text>
+
+      <line x1="10" y1="206" x2="790" y2="206" stroke="var(--text)" stroke-opacity="0.2" />
+      <text x="10" y="200" class="hand" font-size="18" fill="var(--text)">B &middot; 5000L</text>
+
+      <line x1="10" y1="376" x2="790" y2="376" stroke="var(--text)" stroke-opacity="0.2" />
+      <text x="10" y="370" class="hand" font-size="18" fill="var(--text)">C &middot; 40000L</text>
+
+      {% for line in lines %}
+        {{ m.pipe(line.x1, line.y1, line.x2, line.y2,
+                   stroke=('var(--blue)' if line.split else 'var(--text)'),
+                   w=(1.4 if line.split else 0.9),
+                   dashed=line.split,
+                   opacity=(0.8 if line.split else 0.35)) }}
+      {% endfor %}
+
+      {% for t in a_tanks %}
+        {% set l = layout[t.id] %}
+        <g>
+          <rect x="{{ l.x - 22 }}" y="{{ l.y }}" width="44" height="24" rx="3" fill="var(--card)" stroke="{{ 'var(--green)' if t.status.value == 'available' else ('var(--yellow)' if t.status.value == 'cleaning' else 'var(--pink)') }}" stroke-width="1.4" />
+          <text x="{{ l.x }}" y="{{ l.y + 12 }}" font-family="var(--mono)" font-size="9" fill="var(--text)" text-anchor="middle" font-weight="500">{{ t.name }}</text>
+          <text x="{{ l.x }}" y="{{ l.y + 21 }}" font-family="var(--mono)" font-size="7" fill="var(--muted)" text-anchor="middle">{{ t.transfers_used }}/{{ t.max_transfers }}</text>
+        </g>
+      {% endfor %}
+
+      {% for t in b_tanks %}
+        {% set l = layout[t.id] %}
+        <g>
+          <rect x="{{ l.x - 26 }}" y="{{ l.y }}" width="52" height="26" rx="3" fill="var(--card)" stroke="{{ 'var(--green)' if t.status.value == 'available' else ('var(--yellow)' if t.status.value == 'cleaning' else 'var(--pink)') }}" stroke-width="1.4" />
+          <text x="{{ l.x }}" y="{{ l.y + 13 }}" font-family="var(--mono)" font-size="9" fill="var(--text)" text-anchor="middle" font-weight="500">{{ t.name }}</text>
+          <text x="{{ l.x }}" y="{{ l.y + 22 }}" font-family="var(--mono)" font-size="7" fill="var(--muted)" text-anchor="middle">{{ t.transfers_used }}/{{ t.max_transfers }}</text>
+        </g>
+      {% endfor %}
+
+      {% for t in c_tanks %}
+        {% set l = layout[t.id] %}
+        <g>
+          <rect x="{{ l.x - 16 }}" y="{{ l.y }}" width="32" height="18" rx="2" fill="var(--card)" stroke="var(--text)" stroke-opacity="0.7" stroke-width="1" />
+          <text x="{{ l.x }}" y="{{ l.y + 12 }}" font-family="var(--mono)" font-size="7.5" fill="var(--text)" text-anchor="middle" font-weight="500">{{ t.name }}</text>
+        </g>
+      {% endfor %}
+    </svg>
+  </div>
+
+  {# ── Month agenda ── #}
+  <div style="width:320px; flex-shrink:0;">
+    <p class="hand" style="font-size:22px; margin-bottom:8px;">month agenda</p>
+    <div class="card" style="max-height:440px; overflow-y:auto;">
+      {% if agenda %}
+        {% for t, p in agenda %}
+          {% set src = tank_by_id.get(p.source_tank_id) %}
+          {% set tgt = tank_by_id.get(p.target_tank_id) %}
+          {% set is_now = t.scheduled_date == today %}
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 4px; border-left:3px solid {{ 'var(--green)' if t.status.value == 'completed' else ('var(--pink)' if is_now else 'var(--blue)') }}; margin-bottom:2px; {{ 'background:rgba(184,54,31,0.05);' if is_now else '' }}">
+            <span class="text-muted" style="font-family:var(--mono); font-size:11px; width:52px; flex-shrink:0;">{{ t.scheduled_date.strftime('%b') }} {{ t.scheduled_date.day }}</span>
+            <span style="font-family:var(--mono); font-size:12px; flex:1;">
+              <strong>{{ src.name if src else '?' }}</strong>
+              <span class="text-muted"> &rarr; </span>
+              <strong>{{ tgt.name if tgt else '?' }}</strong>
+            </span>
+            <span class="text-muted" style="font-family:var(--mono); font-size:11px;">{{ t.transfer_percentage }}%</span>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="text-muted" style="font-size:13px;">No transfers in this window.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% endblock %}

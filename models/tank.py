@@ -83,6 +83,13 @@ class Tank(Base):
             return True
         return (as_of_date - self.last_transfer_date).days >= self.inter_transfer_wait
 
+    def ready_in_days(self, as_of_date: date) -> int:
+        """Days until inter_transfer_wait elapses; 0 if already elapsed or never donated."""
+        if self.last_transfer_date is None:
+            return 0
+        elapsed = (as_of_date - self.last_transfer_date).days
+        return max(0, self.inter_transfer_wait - elapsed)
+
     def increment_transfers(self) -> None:
         if self.status != TankStatus.AVAILABLE:
             raise ValueError(

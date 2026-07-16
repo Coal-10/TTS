@@ -3,263 +3,104 @@
 
 {% block content %}
 
-<style>
-  /* ── Gantt-specific styles ── */
-  .gantt-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card);
-  }
+{% set total_days = (window_end - window_start).days %}
+{% set today_pct = ((today - window_start).days / total_days * 100) %}
+{% set BAND_FILL = {
+  'free': 'rgba(62,107,58,0.18)',
+  'growing': 'rgba(163,96,41,0.32)',
+  'cooldown': 'rgba(41,82,163,0.25)',
+  'cleaning': 'rgba(163,96,41,0.45)',
+  'offline': 'rgba(184,54,31,0.35)',
+} %}
+{% set BAND_BORDER = {
+  'cleaning': 'var(--yellow)',
+  'offline': 'var(--pink)',
+} %}
 
-  .gantt-table {
-    border-collapse: collapse;
-    min-width: 100%;
-    font-size: 12px;
-  }
-
-  .gantt-table th,
-  .gantt-table td {
-    border: 1px solid var(--border);
-    padding: 0;
-    white-space: nowrap;
-  }
-
-  .gantt-table th {
-    background: var(--surface);
-    color: var(--muted);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    padding: 8px 10px;
-    text-align: center;
-    border-bottom: 2px solid var(--border);
-  }
-
-  .gantt-table th.today-col {
-    background: #0d2a1a;
-    color: var(--green);
-    border-color: var(--green);
-  }
-
-  .gantt-tank-name {
-    padding: 10px 14px;
-    background: var(--surface);
-    border-right: 2px solid var(--border);
-    min-width: 90px;
-    font-weight: bold;
-    color: var(--bright);
-  }
-
-  .gantt-tank-type {
-    padding: 10px 10px;
-    background: var(--surface);
-    border-right: 2px solid var(--border);
-    min-width: 50px;
-    text-align: center;
-  }
-
-  .gantt-cell {
-    padding: 6px 4px;
-    text-align: center;
-    min-width: 72px;
-    vertical-align: middle;
-    background: var(--card);
-  }
-
-  .gantt-cell.today-col {
-    background: #0a1f12;
-    border-color: var(--green);
-  }
-
-  .gantt-cell.past {
-    background: #111519;
-  }
-
-  .gantt-event {
-    display: inline-block;
-    padding: 3px 6px;
-    border-radius: 3px;
-    font-size: 10px;
-    font-weight: bold;
-    margin: 1px;
-    cursor: default;
-    letter-spacing: 0.3px;
-  }
-
-  .event-completed { background: #1a0d2a; color: var(--lavender); border: 1px solid var(--lavender); }
-  .event-scheduled { background: #0d1a2a; color: var(--blue);     border: 1px solid var(--blue); }
-  .event-overdue   { background: #2a1500; color: var(--orange);   border: 1px solid var(--orange); }
-
-  .today-line {
-    display: block;
-    width: 2px;
-    background: var(--green);
-    height: 100%;
-    margin: 0 auto;
-  }
-
-  .gantt-row:hover .gantt-cell,
-  .gantt-row:hover .gantt-tank-name,
-  .gantt-row:hover .gantt-tank-type {
-    background-color: rgba(255,255,255,0.015);
-  }
-
-  /* ── Legend ── */
-  .legend {
-    display: flex;
-    gap: 20px;
-    align-items: center;
-    flex-wrap: wrap;
-    margin-bottom: 16px;
-    font-size: 12px;
-  }
-  .legend-item { display: flex; align-items: center; gap: 6px; }
-
-  /* ── Month header row ── */
-  .gantt-month-cell {
-    background: #0a0d11;
-    color: var(--muted);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    padding: 4px 10px;
-    text-align: center;
-    border-bottom: 1px solid var(--border);
-  }
-</style>
-
-<p class="section-title">Transfer Timeline</p>
-
-{# Legend #}
-<div class="legend" style="margin-bottom:16px;">
-  <span class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:1px;">Legend:</span>
-  <div class="legend-item">
-    <span class="gantt-event event-completed">95%</span>
-    <span class="text-muted">completed</span>
-  </div>
-  <div class="legend-item">
-    <span class="gantt-event event-scheduled">90%</span>
-    <span class="text-muted">scheduled</span>
-  </div>
-  <div class="legend-item">
-    <span class="gantt-event event-overdue">80%</span>
-    <span class="text-muted">overdue</span>
-  </div>
-  <div class="legend-item" style="margin-left:auto;">
-    <span style="display:inline-block; width:10px; height:10px; background:var(--green); border-radius:2px;"></span>
-    <span class="text-muted">this week</span>
-  </div>
+<div style="display:flex; align-items:baseline; gap:12px; margin-bottom:12px;">
+  <p class="hand" style="font-size:24px;">auto-scheduler &middot; tank availability</p>
+  <span class="text-muted" style="font-family:var(--mono); font-size:11px;">
+    {{ rows | selectattr('kind', 'equalto', 'tank') | list | length }} TANKS &middot; {{ total_days }}D WINDOW
+  </span>
+  <span style="margin-left:auto; display:flex; gap:6px;">
+    <button class="btn btn-gray" type="button" disabled title="not yet implemented — proposals are static/mocked for now">REJECT</button>
+    <button class="btn btn-gray" type="button" disabled title="not yet implemented — proposals are static/mocked for now">REJIG</button>
+    <button class="btn btn-blue" type="button" disabled title="not yet implemented — proposals are static/mocked for now">ACCEPT ALL</button>
+  </span>
 </div>
 
-<div class="gantt-wrap">
-  <table class="gantt-table">
-    <thead>
+<div class="card" style="padding:0; overflow-x:auto;">
+  <div style="min-width:900px;">
 
-      {# Month labels row #}
-      <tr>
-        <th colspan="2" style="background:#0a0d11; border:none;"></th>
-        {% set ns = namespace(prev_month="") %}
-        {% for week in weeks %}
-          {% set month = week.strftime('%B %Y') %}
-          {% if month != ns.prev_month %}
-            {# Count how many weeks this month spans in our range #}
-            {% set ns.prev_month = month %}
-            <th class="gantt-month-cell">{{ week.strftime('%b %Y') }}</th>
-          {% else %}
-            <th class="gantt-month-cell" style="color:transparent; border-top:none;">·</th>
-          {% endif %}
-        {% endfor %}
-      </tr>
-
-      {# Week labels row #}
-      <tr>
-        <th style="text-align:left; padding: 8px 14px; min-width:90px;">Tank</th>
-        <th style="min-width:50px;">Type</th>
-        {% for week in weeks %}
-          {% set is_today_week = today >= week and today < week + timedelta(7) %}
-          <th class="{{ 'today-col' if is_today_week else '' }}">
-            {% if is_today_week %}
-              ▼ {{ week.strftime('%b %-d') }}
-            {% else %}
-              {{ week.strftime('%b %-d') }}
-            {% endif %}
-          </th>
-        {% endfor %}
-      </tr>
-    </thead>
-
-    <tbody>
-    {% for tank in tanks %}
-      {% set tank_gantt = gantt.get(tank.id, {}) %}
-      <tr class="gantt-row">
-        <td class="gantt-tank-name">
-          <a href="{{ url_for('tank_detail', tank_id=tank.id) }}" style="color:var(--bright);">
-            {{ tank.name }}
-          </a>
-          <div style="font-size:10px; color:var(--muted); margin-top:2px;">
-            <span class="badge badge-{{ tank.status.value }}" style="font-size:9px; padding:1px 5px;">
-              {{ tank.status.value }}
-            </span>
+    {# day header #}
+    <div style="display:flex; border-bottom:1px solid var(--border); position:relative;">
+      <div style="width:150px; flex-shrink:0; padding:6px 10px; font-family:var(--mono); font-size:10px; color:var(--muted); letter-spacing:0.06em;">TANK</div>
+      <div style="flex:1; display:flex; position:relative;">
+        {% for d in days %}
+          <div style="flex:1; text-align:center; padding:4px 0; font-family:var(--mono); font-size:9px; color:{{ 'var(--pink)' if d == today else 'var(--muted)' }}; font-weight:{{ '700' if d == today else '400' }};">
+            {{ d.day }}<br><span style="font-size:7px; opacity:0.7;">{{ d.strftime('%a')[:1] }}</span>
           </div>
-        </td>
-        <td class="gantt-tank-type">
-          <span class="badge badge-type-{{ tank.tank_type.value | lower | replace('/', '') }}" style="font-size:10px; padding:2px 5px;">
-            {{ tank.tank_type.value }}
-          </span>
-        </td>
+        {% endfor %}
+        <div style="position:absolute; top:0; bottom:0; left:{{ today_pct }}%; width:1.5px; background:var(--pink);"></div>
+      </div>
+    </div>
 
-        {% for week in weeks %}
-          {% set is_today_week = today >= week and today < week + timedelta(7) %}
-          {% set is_past = week < today - timedelta(days=today.weekday()) %}
-          {% set week_transfers = tank_gantt.get(week, []) %}
-          <td class="gantt-cell {{ 'today-col' if is_today_week else '' }} {{ 'past' if is_past and not is_today_week else '' }}">
-            {% for t in week_transfers %}
-              {% set overdue = t.status.value == 'scheduled' and t.scheduled_date < today %}
-              {% if t.status.value == 'completed' %}
-                <span class="gantt-event event-completed" title="{{ t.scheduled_date }} — executed {{ t.executed_date }}">
-                  {{ t.transfer_percentage | int }}%
-                </span>
-              {% elif overdue %}
-                <span class="gantt-event event-overdue" title="Overdue: {{ t.scheduled_date }}">
-                  {{ t.transfer_percentage | int }}%
-                </span>
-              {% else %}
-                <span class="gantt-event event-scheduled" title="{{ t.scheduled_date }}">
-                  {{ t.transfer_percentage | int }}%
-                </span>
+    {# rows #}
+    {% for row in rows %}
+      {% if row.kind == 'header' %}
+        <div style="padding:5px 10px; background:rgba(26,24,20,0.04); font-family:var(--hand); font-size:15px; color:var(--text); border-bottom:1px solid var(--border);">
+          {{ row.label }}
+        </div>
+      {% else %}
+        {% set t = row.tank %}
+        <div style="display:flex; border-bottom:1px solid var(--border); align-items:center; height:30px;">
+          <div style="width:150px; flex-shrink:0; padding:0 10px; font-family:var(--mono); font-size:11px; display:flex; align-items:center; gap:6px;">
+            <span style="width:6px; height:6px; border-radius:50%; background:{{ 'var(--green)' if t.status.value == 'available' else ('var(--yellow)' if t.status.value == 'cleaning' else 'var(--pink)') }}; flex-shrink:0;"></span>
+            <a href="{{ url_for('tank_detail', tank_id=t.id) }}">{{ t.name }}</a>
+          </div>
+          <div style="flex:1; position:relative; height:20px;">
+            {% for band in row.bands %}
+              {% set band_days = (band.end - band.start).days %}
+              {% set left_pct = ((band.start - window_start).days / total_days * 100) %}
+              {% set width_pct = (band_days / total_days * 100) %}
+              <div title="{{ band.kind }} · {{ band.start }} to {{ band.end }}" style="position:absolute; top:1px; bottom:1px; left:{{ left_pct }}%; width:{{ width_pct }}%; background:{{ BAND_FILL[band.kind] }}; border:1px solid {{ BAND_BORDER.get(band.kind, 'transparent') }}; border-radius:2px; box-sizing:border-box;"></div>
+            {% endfor %}
+            {% for p in proposal_markers %}
+              {% if p.source.id == t.id %}
+                {% set marker_pct = ((p.suggested_date - window_start).days / total_days * 100) %}
+                <div title="proposed: {{ t.name }} &rarr; {{ p.target.name if p.target else '?' }} &middot; {{ p.suggested_date }} &middot; {{ p.pct }}% &middot; {{ p.reason }}"
+                     style="position:absolute; top:-2px; bottom:-2px; left:{{ marker_pct }}%; width:3px; background:var(--blue); border-radius:1px;"></div>
               {% endif %}
             {% endfor %}
-          </td>
-        {% endfor %}
-      </tr>
+            <div style="position:absolute; top:-2px; bottom:-2px; left:{{ today_pct }}%; width:1px; background:var(--pink); opacity:0.5;"></div>
+          </div>
+        </div>
+      {% endif %}
     {% endfor %}
-    </tbody>
-  </table>
+  </div>
 </div>
 
-{# ── Upcoming list ── #}
+{# legend #}
+<div style="display:flex; gap:16px; margin-top:10px; font-family:var(--mono); font-size:11px; color:var(--muted); align-items:center; flex-wrap:wrap;">
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:12px; height:8px; background:{{ BAND_FILL['free'] }}; border-radius:2px;"></span>FREE</span>
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:12px; height:8px; background:{{ BAND_FILL['growing'] }}; border-radius:2px;"></span>GROWING</span>
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:12px; height:8px; background:{{ BAND_FILL['cooldown'] }}; border-radius:2px;"></span>COOLDOWN</span>
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:12px; height:8px; background:{{ BAND_FILL['cleaning'] }}; border:1px solid var(--yellow); border-radius:2px;"></span>CLEANING</span>
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:12px; height:8px; background:{{ BAND_FILL['offline'] }}; border:1px solid var(--pink); border-radius:2px;"></span>OFFLINE</span>
+  <span style="display:flex; align-items:center; gap:5px;"><span style="width:3px; height:10px; background:var(--blue); border-radius:1px;"></span>PROPOSED (mocked)</span>
+  <span style="margin-left:auto;" class="hand">red line &middot; today</span>
+</div>
+
+{# ── Scheduled transfers list (kept from the old view, still functional) ── #}
 <p class="section-title gap-top">Scheduled Transfers</p>
 <div class="card">
-  {% set scheduled = [] %}
-  {% for t_list in gantt.values() %}
-    {% for week_t in t_list.values() %}
-      {% for t in week_t %}
-        {% if t.status.value == 'scheduled' %}
-          {% set _ = scheduled.append(t) %}
-        {% endif %}
-      {% endfor %}
-    {% endfor %}
-  {% endfor %}
-
-  {% if scheduled %}
+  {% if scheduled_transfers %}
     <table>
       <thead>
         <tr><th>Date</th><th>Pipeline</th><th>%</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
-      {% set sorted_scheduled = scheduled | sort(attribute='scheduled_date') %}
-      {% for t in sorted_scheduled %}
+      {% for t in scheduled_transfers %}
         {% set p = pipeline_map.get(t.pipeline_id) %}
         {% set overdue = t.scheduled_date < today %}
         <tr>

@@ -1,5 +1,6 @@
 # Virtual environment
 my_env/
+.venv/
 
 # Python cache
 __pycache__/
@@ -14,6 +15,7 @@ __pycache__/
 # Environment variables
 .env
 .env.*
+!.env.example
 
 # IDE
 .vscode/

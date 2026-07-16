@@ -1,0 +1,49 @@
+{# Shared SVG components ported from design/wireframes/shared.jsx.
+   Only the 'cylinder' TankIcon variant and 'ortho' Pipe variant are kept —
+   the other styles existed for design exploration, not the shipped UI. #}
+
+{% set TYPE_SIZE = {
+  'TWENTY_L': 'xs', 'PBR': 's', 'A': 'm', 'B': 'l', 'C': 'xl',
+} %}
+{% set TANK_DIMS = {
+  'xs': {'w': 22, 'h': 32}, 's': {'w': 30, 'h': 42}, 'm': {'w': 42, 'h': 56},
+  'l': {'w': 58, 'h': 72}, 'xl': {'w': 78, 'h': 92},
+} %}
+{% set STATUS_COLOR = {
+  'available': 'var(--green)', 'cleaning': 'var(--yellow)', 'maintenance': 'var(--pink)',
+} %}
+
+{% macro tank_icon(tank, x=0, y=0, show_meta=True, size=None) %}
+  {% set sz = size or TYPE_SIZE.get(tank.tank_type.name, 'm') %}
+  {% set dims = TANK_DIMS[sz] %}
+  {% set w = dims.w %}
+  {% set h = dims.h %}
+  {% set frac = ([1, (tank.transfers_used / tank.max_transfers)] | min) if tank.max_transfers else 0.3 %}
+  {% set fill_h = h * (0.3 + frac * 0.5) %}
+  <g transform="translate({{ x }} {{ y }})">
+    <rect x="0" y="6" width="{{ w }}" height="{{ h - 6 }}" fill="var(--card)" stroke="var(--text)" stroke-width="1.5" />
+    {% if frac > 0 %}
+      <rect x="2" y="{{ h - fill_h + 6 }}" width="{{ w - 4 }}" height="{{ [0, fill_h - 8] | max }}" fill="var(--text)" opacity="0.1" />
+    {% endif %}
+    <ellipse cx="{{ w / 2 }}" cy="6" rx="{{ w / 2 }}" ry="4" fill="var(--card)" stroke="var(--text)" stroke-width="1.5" />
+    <path d="M 0 {{ h - 4 }} Q {{ w / 2 }} {{ h + 2 }}, {{ w }} {{ h - 4 }}" fill="none" stroke="var(--text)" stroke-width="1.2" opacity="0.5" />
+    <circle cx="{{ w - 4 }}" cy="10" r="3.5" fill="{{ STATUS_COLOR.get(tank.status.value, 'var(--muted)') }}" stroke="var(--card)" stroke-width="1" />
+    {% if show_meta %}
+      <text x="{{ w / 2 }}" y="{{ h + 12 }}" font-family="var(--mono)" font-size="{{ [7, w / 5] | max }}" fill="var(--text)" text-anchor="middle" font-weight="500">{{ tank.name }}</text>
+      <text x="{{ w / 2 }}" y="{{ h + 22 }}" font-family="var(--mono)" font-size="{{ [6.5, w / 6] | max }}" fill="var(--muted)" text-anchor="middle">{{ tank.transfers_used }}/{{ tank.max_transfers }}</text>
+    {% endif %}
+  </g>
+{% endmacro %}
+
+{% macro pipe(x1, y1, x2, y2, stroke='var(--text)', w=1, dashed=False, arrow=False, opacity=1) %}
+  {% set mid_x = (x1 + x2) / 2 %}
+  <g opacity="{{ opacity }}">
+    <path d="M {{ x1 }} {{ y1 }} L {{ mid_x }} {{ y1 }} L {{ mid_x }} {{ y2 }} L {{ x2 }} {{ y2 }}"
+      fill="none" stroke="{{ stroke }}" stroke-width="{{ w }}"
+      stroke-dasharray="{{ '4 3' if dashed else 'none' }}"
+      stroke-linecap="round" stroke-linejoin="round" />
+    {% if arrow %}
+      <polygon points="{{ x2 }},{{ y2 }} {{ x2 - 6 }},{{ y2 - 4 }} {{ x2 - 6 }},{{ y2 + 4 }}" fill="{{ stroke }}" />
+    {% endif %}
+  </g>
+{% endmacro %}
