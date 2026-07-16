@@ -90,6 +90,14 @@ class Tank(Base):
         elapsed = (as_of_date - self.last_transfer_date).days
         return max(0, self.inter_transfer_wait - elapsed)
 
+    def is_growth_complete(self, inoculated_date: Optional[date], as_of_date: date) -> bool:
+        """True if growth_duration has elapsed since inoculated_date. A tank
+        with no tracked inoculation (inoculated_date=None — an origin tank
+        filled from outside the system, e.g. 20L) has no growth gate."""
+        if inoculated_date is None:
+            return True
+        return (as_of_date - inoculated_date).days >= self.growth_duration
+
     def increment_transfers(self) -> None:
         if self.status != TankStatus.AVAILABLE:
             raise ValueError(

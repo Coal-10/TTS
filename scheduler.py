@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from models.tank import Tank, TankStatus
 from models.pipeline import Pipeline
@@ -45,8 +45,16 @@ class Scheduler:
                 reason=f"Tank '{tank.name}' is not available until {next_date} (inter-transfer wait: {tank.inter_transfer_wait} days)",
             )
 
+        last_inoculation = Transfer.get_last_completed_incoming(tank.id)
+        inoculated_date = last_inoculation.executed_date if last_inoculation else None
+        if not tank.is_growth_complete(inoculated_date, scheduled_date):
+            ready_date = inoculated_date + timedelta(days=tank.growth_duration)
+            return SchedulerResult(
+                success=False,
+                reason=f"Tank '{tank.name}' is still growing — ready {ready_date} (growth duration: {tank.growth_duration} days)",
+            )
+
         transfer = Transfer.create(pipeline_id, transfer_percentage, scheduled_date)
-        tank.increment_transfers()
         return SchedulerResult(success=True, data={"transfer": transfer, "tank": tank})
 
     @staticmethod
@@ -67,13 +75,21 @@ class Scheduler:
                 reason=f"Pipeline {pipeline.id} is inactive and cannot be used for transfers",
             )
 
+        tank = Tank.get(pipeline.source_tank_id)
+
+        if not tank.can_transfer():
+            return SchedulerResult(
+                success=False,
+                reason=Scheduler._transfer_blocked_reason(tank),
+            )
+
         resolved_date = executed_date or date.today()
         transfer.execute(resolved_date)
 
-        tank = Tank.get(pipeline.source_tank_id)
         tank.last_transfer_date = resolved_date
+        tank.increment_transfers()
 
-        return SchedulerResult(success=True, data={"transfer": transfer})
+        return SchedulerResult(success=True, data={"transfer": transfer, "tank": tank})
 
     @staticmethod
     def cancel_transfer(transfer_id: int) -> SchedulerResult:
@@ -89,7 +105,6 @@ class Scheduler:
         tank = Tank.get(pipeline.source_tank_id)
 
         transfer.cancel()
-        tank.decrement_transfers()
         return SchedulerResult(success=True, data={"transfer": transfer, "tank": tank})
 
     @staticmethod
@@ -107,14 +122,8 @@ class Scheduler:
         cancelled_transfers = []
         pending_transfers = []
 
-        pipeline_map = {p.id: p for p in pipelines}
-
         if auto_cancel_transfers:
             for transfer in scheduled_transfers:
-                pipeline = pipeline_map[transfer.pipeline_id]
-                if pipeline.source_tank_id != tank_id:
-                    source_tank = Tank.get(pipeline.source_tank_id)
-                    source_tank.decrement_transfers()
                 transfer.cancel()
                 cancelled_transfers.append(transfer)
         else:
@@ -146,22 +155,23 @@ class Scheduler:
 
         tank = Tank.get(pipeline_1.source_tank_id)
 
-        if tank.transfers_used + 2 > tank.max_transfers:
-            return SchedulerResult(
-                success=False,
-                reason=Scheduler._transfer_blocked_reason(tank),
-            )
-
         if not tank.can_transfer():
             return SchedulerResult(
                 success=False,
                 reason=Scheduler._transfer_blocked_reason(tank),
             )
 
+        last_inoculation = Transfer.get_last_completed_incoming(tank.id)
+        inoculated_date = last_inoculation.executed_date if last_inoculation else None
+        if not tank.is_growth_complete(inoculated_date, scheduled_date):
+            ready_date = inoculated_date + timedelta(days=tank.growth_duration)
+            return SchedulerResult(
+                success=False,
+                reason=f"Tank '{tank.name}' is still growing — ready {ready_date} (growth duration: {tank.growth_duration} days)",
+            )
+
         transfer_1 = Transfer.create(pipeline_id_1, pipeline_1.default_transfer_percentage, scheduled_date)
-        tank.increment_transfers()
         transfer_2 = Transfer.create(pipeline_id_2, pipeline_2.default_transfer_percentage, scheduled_date)
-        tank.increment_transfers()
 
         return SchedulerResult(
             success=True,
@@ -170,14 +180,11 @@ class Scheduler:
 
     @staticmethod
     def reset_tank(tank_id: int) -> SchedulerResult:
+        """Empties a tank and returns it to service, from any status —
+        routine end-of-cycle reset (CLEANING), returning from downtime
+        once repaired (MAINTENANCE), or an early/emergency empty
+        (AVAILABLE, e.g. contamination discovered mid-cycle)."""
         tank = Tank.get(tank_id)
-
-        if tank.status == TankStatus.MAINTENANCE:
-            return SchedulerResult(
-                success=False,
-                reason=f"Tank '{tank.name}' is out of service — create new pipeline routes before returning it to service",
-            )
-
         tank.reset_transfers()
         return SchedulerResult(success=True, data={"tank": tank})
 

@@ -3,6 +3,7 @@ from enum import Enum
 from typing import Optional
 from sqlalchemy import Column, Integer, Float, Date, ForeignKey, Enum as SAEnum
 from models.base import Base
+from models.pipeline import Pipeline
 
 
 class TransferStatus(Enum):
@@ -92,6 +93,22 @@ class Transfer(Base):
                 cls.status == TransferStatus.SCHEDULED,
             )
             .all()
+        )
+
+    @classmethod
+    def get_last_completed_incoming(cls, target_tank_id: int) -> Optional["Transfer"]:
+        """Most recent completed transfer whose pipeline targets this tank —
+        i.e. when the tank was last inoculated. None if it never has been."""
+        from db import db_session
+        return (
+            db_session.query(cls)
+            .join(Pipeline, cls.pipeline_id == Pipeline.id)
+            .filter(
+                Pipeline.target_tank_id == target_tank_id,
+                cls.status == TransferStatus.COMPLETED,
+            )
+            .order_by(cls.executed_date.desc())
+            .first()
         )
 
     def __repr__(self) -> str:

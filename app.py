@@ -368,7 +368,8 @@ def tank_detail(tank_id):
     # Resolve target/source tanks for display, and flag which outgoing
     # pipelines can be scheduled here. A→A split routes need
     # Scheduler.schedule_split (two pipelines at once) instead of
-    # schedule_transfer — not yet wired up to the UI, so they're excluded.
+    # schedule_transfer, so they're excluded from the per-row form and
+    # offered via the dedicated split form below instead.
     target_tanks = {}
     schedulable = {}
     split_route = {}
@@ -377,6 +378,9 @@ def tank_detail(tank_id):
         target_tanks[p.id] = t
         split_route[p.id] = tank.tank_type == TankType.A and t is not None and t.tank_type == TankType.A
         schedulable[p.id] = p.active and not split_route[p.id]
+
+    # schedule_split needs two active A→A pipelines from this tank to choose from.
+    split_candidates = [p for p in pipelines_out if p.active and split_route.get(p.id)]
 
     source_tanks = {p.id: db_session.get(Tank, p.source_tank_id) for p in pipelines_in}
 
@@ -407,6 +411,7 @@ def tank_detail(tank_id):
         source_tanks=source_tanks,
         schedulable=schedulable,
         split_route=split_route,
+        split_candidates=split_candidates,
         valid_targets=valid_targets,
         transfers=transfers,
         today=date.today(),
@@ -464,6 +469,30 @@ def schedule_transfer(pipeline_id):
         flash(f"Transfer scheduled for {scheduled_date}.", "success")
     else:
         flash(f"Could not schedule: {result.reason}", "error")
+
+    return redirect(request.referrer or url_for("dashboard"))
+
+
+@app.route("/schedule-split", methods=["POST"])
+def schedule_split():
+    try:
+        pipeline_id_1 = int(request.form.get("pipeline_id_1"))
+        pipeline_id_2 = int(request.form.get("pipeline_id_2"))
+        scheduled_date = date.fromisoformat(request.form.get("scheduled_date"))
+    except (TypeError, ValueError):
+        flash("Select two pipelines and a valid date.", "error")
+        return redirect(request.referrer or url_for("dashboard"))
+
+    if pipeline_id_1 == pipeline_id_2:
+        flash("Pick two different pipelines for a split.", "error")
+        return redirect(request.referrer or url_for("dashboard"))
+
+    result = Scheduler.schedule_split(pipeline_id_1, pipeline_id_2, scheduled_date)
+    if result.success:
+        db_session.commit()
+        flash(f"Split scheduled for {scheduled_date}.", "success")
+    else:
+        flash(f"Could not schedule split: {result.reason}", "error")
 
     return redirect(request.referrer or url_for("dashboard"))
 

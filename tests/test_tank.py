@@ -220,6 +220,33 @@ def test_ready_in_days_never_negative():
     assert tank.ready_in_days(date(2026, 5, 20)) == 0
 
 
+# --- is_growth_complete ---
+
+def test_is_growth_complete_true_when_never_inoculated():
+    tank = make_tank(growth_duration=10)
+    assert tank.is_growth_complete(None, date(2026, 5, 1)) is True
+
+
+def test_is_growth_complete_true_when_enough_days_passed():
+    tank = make_tank(growth_duration=10)
+    assert tank.is_growth_complete(date(2026, 5, 1), date(2026, 5, 11)) is True
+
+
+def test_is_growth_complete_true_on_exact_day():
+    tank = make_tank(growth_duration=10)
+    assert tank.is_growth_complete(date(2026, 5, 1), date(2026, 5, 11)) is True
+
+
+def test_is_growth_complete_false_when_still_growing():
+    tank = make_tank(growth_duration=10)
+    assert tank.is_growth_complete(date(2026, 5, 1), date(2026, 5, 5)) is False
+
+
+def test_is_growth_complete_true_when_growth_duration_is_zero():
+    tank = make_tank(growth_duration=0)
+    assert tank.is_growth_complete(date(2026, 5, 1), date(2026, 5, 1)) is True
+
+
 # --- __repr__ ---
 
 def test_repr_format():
