@@ -34,14 +34,24 @@ covers how to get the project running.
 
 ```
 app.py                 Flask web UI (routes, views)
-scheduler.py            Scheduler service class — coordinates Tank/Pipeline/Transfer
+scheduler.py            Scheduler service class — coordinates Tank/Pipeline/Transfer,
+                          including the auto-scheduler proposal engine
 db.py                    SQLAlchemy engine/session, init_db()
 models/
   base.py                Declarative Base
   tank.py                Tank model + TankStatus/TankType enums
   pipeline.py             Pipeline model + routing rules
   transfer.py             Transfer model + TransferStatus enum
-templates/               Jinja templates for the dashboard/schedule/tank views
+templates/
+  base.html                Shared layout, nav, design tokens (fonts/colors)
+  _macros.html             Shared SVG components (tank icon, pipe) used across pages
+  dashboard.html           Facility overview
+  pre_production.html      20L/PBR status board
+  production.html          A→B→C lineage tree + month agenda
+  schedule.html            Auto-scheduler overlay Gantt
+  auto_scheduler.html      Proposal review (cards + lineage overlay tabs)
+  tank_detail.html         Per-tank actions: schedule/split/reset/discard, pipeline creation
+  tank_new.html            Tank creation form
 tests/                   pytest suite (model + scheduler logic, no DB required)
 scripts/
   demo_seed.py            Realistic seed data: full 20L→PBR→A→B→C pipeline
@@ -49,6 +59,7 @@ scripts/
 docs/
   tank_types.md            Tank type table, routing rules, transfer percentages
   scheduler.md              Scheduler class contract
+design/wireframes/        Source wireframes (Claude Design) the current UI implements
 docker-compose.yml        Postgres 16 service
 ```
 
@@ -100,8 +111,8 @@ python -m scripts.demo_seed
 
 This creates all tables (via `init_db()`) and loads a realistic demo
 dataset: a full `20L → PBR → A → B → C` pipeline with a mix of completed
-(historical) and scheduled (upcoming) transfers, plus a couple of tanks
-already in `CLEANING` to exercise the "needs attention" UI.
+(historical) and scheduled (upcoming) transfers, plus one tank already in
+`CLEANING` to exercise the "needs attention" UI.
 
 Run it again any time to reset to a clean demo state — it clears all
 existing Tank/Pipeline/Transfer rows first.
@@ -114,9 +125,62 @@ python app.py
 
 Visit `http://127.0.0.1:5000`.
 
-- `/` — dashboard: tank status summary, upcoming transfers, needs-attention tanks
-- `/schedule` — Gantt-style weekly schedule view
-- `/tanks/<id>` — tank detail: pipelines in/out, transfer history, execute/cancel/discard actions
+---
+
+## Pages
+
+| Route | Purpose |
+|---|---|
+| `/` | Dashboard — tank status summary, upcoming transfers, needs-attention tanks |
+| `/pre-production` | 20L + PBR status board, sorted by readiness |
+| `/production` | A→B→C lineage tree with a month agenda alongside it |
+| `/schedule` | Auto-scheduler overlay: donor tanks × a rolling day window, with real per-tank availability bands and proposed transfers overlaid |
+| `/auto-scheduler` | Proposal review — card queue or full-facility lineage overlay, with a conflicts/blockers rail |
+| `/tanks/<id>` | Tank detail — pipelines in/out, transfer history, and every per-tank action below |
+| `/tanks/new` | Create a tank, prefilled with per-type defaults from `docs/tank_types.md` |
+
+---
+
+## Features
+
+The facility can now be built up and operated entirely through the browser
+— nothing requires editing `scripts/demo_seed.py` or a Python shell:
+
+- **Tank creation** (`/tanks/new`) — pick a type, its documented defaults
+  (capacity, `max_transfers`, `growth_duration`, `inter_transfer_wait`)
+  prefill the form; every field stays overridable.
+- **Pipeline creation** (tank detail page) — the target-tank dropdown is
+  pre-filtered to valid routes for the source tank's type; `Pipeline.create`'s
+  own routing validation is still the backstop if that's ever bypassed.
+- **Schedule a transfer** (tank detail page) — per schedulable outgoing
+  pipeline, calls `Scheduler.schedule_transfer` directly.
+- **A→A split scheduling** (tank detail page) — appears once a tank has two
+  active A→A pipelines; picks both target pipelines and a date, schedules
+  both 50/50 transfers atomically via `Scheduler.schedule_split`.
+- **Tank lifecycle actions** — reset works from any status: routine
+  end-of-cycle (`CLEANING`), returning to service after a repair
+  (`MAINTENANCE`, with a confirmation-free "return to service" button),
+  or an early/emergency empty (`AVAILABLE`, with a confirm prompt). A
+  discarded tank's pipelines stay deactivated on return — rerouting is
+  still a separate, deliberate human decision.
+- **Auto-scheduler engine** (`Scheduler.propose_transfers`) — for every
+  active pipeline without an already-pending scheduled transfer, computes
+  the earliest date its source tank's `inter_transfer_wait` and
+  `growth_duration` actually allow, using the same checks
+  `schedule_transfer` runs. Nothing is persisted; proposals are
+  recomputed fresh on every visit. A tank with more ready routes than
+  remaining capacity — or an A→A route with no pair to split with — is
+  surfaced as a conflict for a human to resolve, never auto-picked.
+  Accepting a proposal (individually or via "accept all") just posts to
+  the same `schedule_transfer`/`schedule_split` routes a human would use
+  manually.
+
+Two real business rules are enforced in `Scheduler`, not just documented:
+`growth_duration` (a tank can't donate until it's actually grown since its
+last inoculation) and capacity (`transfers_used` increments — and a tank
+enters `CLEANING` — only when a transfer actually **executes**, not when
+it's merely scheduled; scheduling ahead of remaining capacity is allowed
+and fails cleanly at execution time instead of being blocked upfront).
 
 ---
 
@@ -126,7 +190,7 @@ Visit `http://127.0.0.1:5000`.
 python -m pytest
 ```
 
-The test suite (109 tests) exercises `Tank`, `Pipeline`, `Transfer`, and
+The test suite (137 tests) exercises `Tank`, `Pipeline`, `Transfer`, and
 `Scheduler` logic directly against mocked/in-memory objects — it does
 **not** require Postgres to be running.
 
@@ -148,10 +212,14 @@ the database each time it's run.
 
 ## Known open decisions
 
-These are intentionally unresolved — see the "Open Questions" sections in
-[`CLAUDE.md`](CLAUDE.md) and [`docs/scheduler.md`](docs/scheduler.md) for
-the full list. They're the developer's call, not something to assume:
+Resolved since the original design docs were written — an "empty" event on
+a tank is manual only (the reset action, from any status), never automatic
+or time-based; that's a deliberate choice to keep a human in the loop
+rather than let the system infer reality on its own.
 
-- What triggers an "empty" event on a tank
+Still open — the developer's call, not something to assume:
+
 - Whether cancelling a transfer should be blocked once `executed_date` is close
 - Web UI auth requirements (currently none)
+- `Scheduler.schedule_split` doesn't check `is_wait_elapsed` the way
+  `schedule_transfer` does — a pre-existing gap, not yet addressed

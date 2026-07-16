@@ -3,6 +3,10 @@ Demo schedule: two 20L tanks feed a PBR, which feeds an A tank, which feeds
 a B tank, which makes three partial harvests into a C tank. Covers the full
 lifecycle including wait enforcement, CLEANING state, and resets.
 """
+import sys
+if sys.stdout.encoding != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8")
+
 from datetime import date
 from db import db_session, init_db
 from models.tank import Tank, TankType, TankStatus
