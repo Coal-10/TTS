@@ -110,7 +110,12 @@
             <td><a href="{{ url_for('tank_detail', tank_id=t.id) }}">{{ t.name }}</a></td>
             <td><span class="badge badge-type-{{ t.tank_type.value | lower | replace('/', '') }}">{{ t.tank_type.value }}</span></td>
             <td><span class="badge badge-maintenance">maintenance</span></td>
-            <td class="text-muted" style="font-size:12px;">rerouting required</td>
+            <td>
+              <form method="POST" action="{{ url_for('reset_tank', tank_id=t.id) }}" class="inline">
+                <button type="submit" class="btn btn-green" style="font-size:11px;">return to service</button>
+              </form>
+              <span class="text-muted" style="font-size:11px; display:block; margin-top:2px;">pipelines still need rerouting</span>
+            </td>
           </tr>
         {% endfor %}
         </tbody>

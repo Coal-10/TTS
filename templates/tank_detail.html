@@ -22,6 +22,15 @@
         <form method="POST" action="{{ url_for('reset_tank', tank_id=tank.id) }}">
           <button type="submit" class="btn btn-yellow">reset tank</button>
         </form>
+      {% elif tank.status.value == "maintenance" %}
+        <form method="POST" action="{{ url_for('reset_tank', tank_id=tank.id) }}">
+          <button type="submit" class="btn btn-green">return to service</button>
+        </form>
+      {% elif tank.status.value == "available" %}
+        <form method="POST" action="{{ url_for('reset_tank', tank_id=tank.id) }}"
+              onsubmit="return confirm('Reset {{ tank.name }} early? This empties it and clears its transfer count before it would normally cycle.')">
+          <button type="submit" class="btn btn-gray">reset early</button>
+        </form>
       {% endif %}
       {% if tank.status.value != "maintenance" %}
         <form method="POST" action="{{ url_for('discard_tank', tank_id=tank.id) }}"
