@@ -2,7 +2,7 @@
 
 > This document defines the design decisions, behavioral rules, and structural boundaries for the `Scheduler` class. All decisions herein are **non-negotiable axioms**. The AI assistant's role is to implement within this structure — not to redesign it.
 >
-> Read `CONTEXT.md` first. This document extends it.
+> Read `CLAUDE.md` first. This document extends it.
 
 ---
 

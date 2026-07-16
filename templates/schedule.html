@@ -180,9 +180,9 @@
           {% set is_today_week = today >= week and today < week + timedelta(7) %}
           <th class="{{ 'today-col' if is_today_week else '' }}">
             {% if is_today_week %}
-              ▼ {{ week.strftime('%b %-d') }}
+              ▼ {{ week.strftime('%b') }} {{ week.day }}
             {% else %}
-              {{ week.strftime('%b %-d') }}
+              {{ week.strftime('%b') }} {{ week.day }}
             {% endif %}
           </th>
         {% endfor %}
