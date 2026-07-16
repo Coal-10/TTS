@@ -101,7 +101,7 @@
                     <button type="submit" class="btn btn-blue" style="font-size:11px;">schedule</button>
                   </form>
                 {% elif p.active and split_route.get(p.id) %}
-                  <span class="text-muted" style="font-size:11px;">A&rarr;A split not yet supported here</span>
+                  <span class="text-muted" style="font-size:11px;">A&rarr;A &mdash; use split form below</span>
                 {% endif %}
               </td>
             </tr>
@@ -124,6 +124,28 @@
           <input type="number" name="default_transfer_percentage" placeholder="%" min="0" max="100" step="0.1" required
                  style="width:56px; font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
           <button type="submit" class="btn btn-green" style="font-size:11px; white-space:nowrap;">new pipeline</button>
+        </form>
+      {% endif %}
+
+      {% if split_candidates|length >= 2 %}
+        <form method="POST" action="{{ url_for('schedule_split') }}"
+              style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+          <span class="text-muted" style="font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:0.06em; width:100%;">A&rarr;A split (50/50, atomic)</span>
+          <select name="pipeline_id_1" required
+                  style="font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
+            {% for p in split_candidates %}
+              <option value="{{ p.id }}">&rarr; {{ target_tanks.get(p.id).name if target_tanks.get(p.id) else 'tank #' ~ p.target_tank_id }} ({{ p.default_transfer_percentage }}%)</option>
+            {% endfor %}
+          </select>
+          <select name="pipeline_id_2" required
+                  style="font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
+            {% for p in split_candidates %}
+              <option value="{{ p.id }}" {{ "selected" if loop.index0 == 1 else "" }}>&rarr; {{ target_tanks.get(p.id).name if target_tanks.get(p.id) else 'tank #' ~ p.target_tank_id }} ({{ p.default_transfer_percentage }}%)</option>
+            {% endfor %}
+          </select>
+          <input type="date" name="scheduled_date" value="{{ today }}" min="{{ today }}" required
+                 style="font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
+          <button type="submit" class="btn btn-blue" style="font-size:11px; white-space:nowrap;">schedule split</button>
         </form>
       {% endif %}
     </div>
