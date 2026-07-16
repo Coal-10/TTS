@@ -4,32 +4,38 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}TTS{% endblock %} — Tank Transfer Schedule</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     /* ── Reset ── */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    /* ── Palette ── */
+    /* ── Palette — ported from design/wireframes/shared.jsx ── */
     :root {
-      --bg:        #0d1117;
-      --surface:   #161b22;
-      --card:      #1c2128;
-      --border:    #30363d;
-      --text:      #c9d1d9;
-      --muted:     #8b949e;
-      --bright:    #f0f6fc;
+      --bg:        #f0eee9;   /* canvas bg  */
+      --surface:   #fcfaf4;   /* paper      */
+      --card:      #fcfaf4;   /* paper      */
+      --border:    rgba(26,24,20,0.18);   /* FAINT */
+      --text:      #1a1814;   /* INK   */
+      --muted:     rgba(26,24,20,0.55);   /* MUTED */
+      --bright:    #1a1814;   /* INK   */
 
-      --green:     #7ee787;   /* available  */
-      --yellow:    #f2cc60;   /* cleaning   */
-      --pink:      #ffa198;   /* maintenance */
-      --blue:      #79c0ff;   /* scheduled  */
-      --lavender:  #d2a8ff;   /* completed  */
-      --gray:      #6e7681;   /* cancelled  */
-      --orange:    #ffa657;   /* overdue    */
+      --green:     #3e6b3a;   /* available / completed */
+      --yellow:    #a36029;   /* cleaning / overdue (amber) */
+      --pink:      #b8361f;   /* maintenance (red) */
+      --blue:      #2952a3;   /* scheduled */
+      --gray:      rgba(26,24,20,0.35);   /* cancelled */
+      --orange:    #a36029;   /* overdue (amber) */
+
+      --hand: "Caveat", "Architects Daughter", cursive;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+      --sans: "IBM Plex Sans", system-ui, sans-serif;
     }
 
     /* ── Base ── */
     body {
-      font-family: "Courier New", Courier, monospace;
+      font-family: var(--sans);
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
@@ -40,6 +46,8 @@
     a { color: var(--blue); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
+    .hand { font-family: var(--hand); font-weight: 600; }
+
     /* ── Nav ── */
     nav {
       background: var(--surface);
@@ -47,18 +55,19 @@
       padding: 12px 32px;
       display: flex;
       align-items: center;
-      gap: 32px;
+      gap: 28px;
     }
     .nav-brand {
-      color: var(--green);
-      font-size: 16px;
-      font-weight: bold;
-      letter-spacing: 1px;
+      font-family: var(--hand);
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
     }
-    .nav-brand span { color: var(--muted); }
-    nav a { color: var(--muted); font-size: 13px; }
+    .nav-brand span { color: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; }
+    nav a { color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0.03em; }
     nav a:hover { color: var(--text); text-decoration: none; }
-    nav a.active { color: var(--green); }
+    nav a.active { color: var(--green); font-weight: 600; }
 
     /* ── Layout ── */
     main {
@@ -76,10 +85,10 @@
       border-left: 3px solid;
       font-size: 13px;
     }
-    .flash.success { background: #0d2a0d; border-color: var(--green); color: var(--green); }
-    .flash.error   { background: #2a0d0d; border-color: var(--pink);  color: var(--pink);  }
-    .flash.warning { background: #2a1e0d; border-color: var(--yellow); color: var(--yellow); }
-    .flash.info    { background: #0d1a2a; border-color: var(--blue);  color: var(--blue);  }
+    .flash.success { background: rgba(62,107,58,0.08);  border-color: var(--green);  color: var(--green); }
+    .flash.error   { background: rgba(184,54,31,0.08);  border-color: var(--pink);   color: var(--pink);  }
+    .flash.warning { background: rgba(163,96,41,0.08);  border-color: var(--yellow); color: var(--yellow); }
+    .flash.info    { background: rgba(41,82,163,0.08);  border-color: var(--blue);   color: var(--blue);  }
 
     /* ── Cards ── */
     .card {
@@ -89,6 +98,7 @@
       padding: 20px;
     }
     .card-header {
+      font-family: var(--mono);
       font-size: 11px;
       color: var(--muted);
       text-transform: uppercase;
@@ -103,24 +113,25 @@
       display: inline-block;
       padding: 2px 8px;
       border-radius: 3px;
+      font-family: var(--mono);
       font-size: 11px;
-      font-weight: bold;
+      font-weight: 600;
       letter-spacing: 0.5px;
       text-transform: uppercase;
     }
-    .badge-available   { background: #0d2a0d; color: var(--green);   border: 1px solid var(--green); }
-    .badge-cleaning    { background: #2a2200; color: var(--yellow);  border: 1px solid var(--yellow); }
-    .badge-maintenance { background: #2a0d0d; color: var(--pink);    border: 1px solid var(--pink); }
-    .badge-scheduled   { background: #0d1a2a; color: var(--blue);    border: 1px solid var(--blue); }
-    .badge-completed   { background: #1a0d2a; color: var(--lavender);border: 1px solid var(--lavender); }
-    .badge-cancelled   { background: #1a1a1a; color: var(--gray);    border: 1px solid var(--gray); }
-    .badge-overdue     { background: #2a1500; color: var(--orange);  border: 1px solid var(--orange); }
+    .badge-available   { background: rgba(62,107,58,0.08);  color: var(--green);  border: 1px solid var(--green); }
+    .badge-cleaning    { background: rgba(163,96,41,0.08);  color: var(--yellow); border: 1px solid var(--yellow); }
+    .badge-maintenance { background: rgba(184,54,31,0.08);  color: var(--pink);   border: 1px solid var(--pink); }
+    .badge-scheduled   { background: rgba(41,82,163,0.08);  color: var(--blue);   border: 1px solid var(--blue); }
+    .badge-completed   { background: rgba(62,107,58,0.08);  color: var(--green);  border: 1px solid var(--green); }
+    .badge-cancelled   { background: rgba(26,24,20,0.05);   color: var(--gray);   border: 1px solid var(--gray); }
+    .badge-overdue     { background: rgba(163,96,41,0.08);  color: var(--orange); border: 1px solid var(--orange); }
 
-    .badge-type-20l  { background: #1a2a1a; color: #a0d8a0; border: 1px solid #a0d8a0; }
-    .badge-type-pbr  { background: #1a1a2a; color: #a0a0d8; border: 1px solid #a0a0d8; }
-    .badge-type-a    { background: #2a1a2a; color: #d8a0d8; border: 1px solid #d8a0d8; }
-    .badge-type-b    { background: #2a2a1a; color: #d8d8a0; border: 1px solid #d8d8a0; }
-    .badge-type-c    { background: #1a2a2a; color: #a0d8d8; border: 1px solid #a0d8d8; }
+    .badge-type-20l  { background: rgba(90,122,62,0.08);   color: #4d6b38; border: 1px solid #4d6b38; }
+    .badge-type-pbr  { background: rgba(62,106,134,0.08);  color: #3e6a86; border: 1px solid #3e6a86; }
+    .badge-type-a    { background: rgba(41,82,163,0.08);   color: #2952a3; border: 1px solid #2952a3; }
+    .badge-type-b    { background: rgba(163,96,41,0.08);   color: #a36029; border: 1px solid #a36029; }
+    .badge-type-c    { background: rgba(106,41,82,0.08);   color: #6a2952; border: 1px solid #6a2952; }
 
     /* ── Progress bar ── */
     .progress-wrap { background: var(--border); border-radius: 2px; height: 6px; margin: 6px 0; }
@@ -134,6 +145,7 @@
     th {
       text-align: left;
       padding: 8px 12px;
+      font-family: var(--mono);
       font-size: 11px;
       color: var(--muted);
       text-transform: uppercase;
@@ -142,35 +154,36 @@
     }
     td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
-    tr:hover td { background: rgba(255,255,255,0.02); }
+    tr:hover td { background: rgba(26,24,20,0.02); }
 
     /* ── Buttons ── */
     .btn {
       display: inline-block;
       padding: 5px 12px;
       border-radius: 3px;
-      font-family: inherit;
-      font-size: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.03em;
       cursor: pointer;
       border: 1px solid;
       transition: opacity .15s;
     }
-    .btn:hover { opacity: 0.8; text-decoration: none; }
-    .btn-green  { background: #0d2a0d; color: var(--green);  border-color: var(--green); }
-    .btn-yellow { background: #2a2200; color: var(--yellow); border-color: var(--yellow); }
-    .btn-pink   { background: #2a0d0d; color: var(--pink);   border-color: var(--pink); }
-    .btn-blue   { background: #0d1a2a; color: var(--blue);   border-color: var(--blue); }
-    .btn-gray   { background: #1a1a1a; color: var(--gray);   border-color: var(--gray); }
+    .btn:hover { opacity: 0.7; text-decoration: none; }
+    .btn-green  { background: rgba(62,107,58,0.08);  color: var(--green);  border-color: var(--green); }
+    .btn-yellow { background: rgba(163,96,41,0.08);  color: var(--yellow); border-color: var(--yellow); }
+    .btn-pink   { background: rgba(184,54,31,0.08);  color: var(--pink);   border-color: var(--pink); }
+    .btn-blue   { background: rgba(41,82,163,0.08);  color: var(--blue);   border-color: var(--blue); }
+    .btn-gray   { background: rgba(26,24,20,0.05);   color: var(--gray);   border-color: var(--gray); }
 
     /* ── Sections ── */
     .section-title {
+      font-family: var(--mono);
       font-size: 12px;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 1px;
       margin-bottom: 12px;
     }
-    .section-title::before { content: ">_ "; color: var(--green); }
 
     /* ── Grid ── */
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -188,8 +201,8 @@
       padding: 16px 20px;
       text-align: center;
     }
-    .stat-number { font-size: 32px; font-weight: bold; line-height: 1; }
-    .stat-label  { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+    .stat-number { font-family: var(--hand); font-weight: 700; font-size: 38px; line-height: 1; }
+    .stat-label  { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
 
     /* ── Inline form buttons ── */
     form.inline { display: inline; }
@@ -208,9 +221,12 @@
 <body>
 
 <nav>
-  <div class="nav-brand"><span>>_ </span>TTS</div>
+  <div class="nav-brand">TTS<span> · tank transfer schedule</span></div>
   <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}class="active"{% endif %}>dashboard</a>
+  <a href="{{ url_for('pre_production') }}" {% if request.endpoint == 'pre_production' %}class="active"{% endif %}>pre-production</a>
+  <a href="{{ url_for('production') }}" {% if request.endpoint == 'production' %}class="active"{% endif %}>production</a>
   <a href="{{ url_for('schedule') }}" {% if request.endpoint == 'schedule' %}class="active"{% endif %}>schedule</a>
+  <a href="{{ url_for('auto_scheduler') }}" {% if request.endpoint == 'auto_scheduler' %}class="active"{% endif %}>auto-scheduler</a>
 </nav>
 
 <main>

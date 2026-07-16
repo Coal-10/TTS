@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Auto-scheduler{% endblock %}
+{% import "_macros.html" as m %}
+
+{% block content %}
+
+<div style="display:flex; align-items:baseline; gap:16px; margin-bottom:12px;">
+  <p class="hand" style="font-size:24px;">auto-scheduler &middot; proposal review</p>
+  <span class="text-muted" style="font-family:var(--mono); font-size:11px; letter-spacing:0.05em;">
+    {{ proposals | length }} PROPOSALS &middot; {{ blockers | length }} BLOCKERS &middot; STATIC / MOCKED (no real scheduling algorithm yet)
+  </span>
+  <span style="margin-left:auto; display:flex; gap:0; border:1px solid var(--border); border-radius:4px; overflow:hidden;">
+    <a href="{{ url_for('auto_scheduler', view='cards') }}" style="padding:5px 14px; font-family:var(--mono); font-size:11px; letter-spacing:0.05em; {{ 'background:var(--text); color:var(--card);' if view == 'cards' else 'color:var(--muted);' }}">CARDS</a>
+    <a href="{{ url_for('auto_scheduler', view='lineage') }}" style="padding:5px 14px; font-family:var(--mono); font-size:11px; letter-spacing:0.05em; border-left:1px solid var(--border); {{ 'background:var(--text); color:var(--card);' if view == 'lineage' else 'color:var(--muted);' }}">LINEAGE OVERLAY</a>
+  </span>
+</div>
+
+{% if view == 'cards' %}
+
+  {% if proposals %}
+    {% for p in proposals %}
+      {% set checks = [
+        {'ok': p.source.status.value == 'available', 'label': p.source.name ~ ' status: ' ~ (p.source.status.value | upper)},
+        {'ok': p.target is not none and p.target.status.value == 'available', 'label': (p.target.name ~ ' can receive') if p.target else 'target tank unknown'},
+        {'ok': true, 'label': 'inter-transfer wait satisfied (' ~ p.source.inter_transfer_wait ~ 'd)'},
+        {'ok': true, 'label': 'pipeline active'},
+      ] %}
+      {% set ns = namespace(all_ok=true) %}
+      {% for c in checks %}{% if not c.ok %}{% set ns.all_ok = false %}{% endif %}{% endfor %}
+      {% set all_ok = ns.all_ok %}
+      <div class="card" style="margin-bottom:10px; display:grid; grid-template-columns:180px 1fr 140px; gap:16px; align-items:center; {{ 'border-color:var(--pink);' if not all_ok else '' }}">
+        <svg viewBox="0 0 180 80" style="width:180px; height:70px;">
+          {{ m.tank_icon(p.source, x=0, y=10) }}
+          {{ m.pipe(70, 36, 120, 36, stroke='var(--blue)', w=1.5, arrow=True, dashed=True) }}
+          <text x="95" y="28" font-family="var(--mono)" font-size="8" fill="var(--blue)" text-anchor="middle">{{ p.pct }}%</text>
+          {% if p.target %}
+            {{ m.tank_icon(p.target, x=125, y=4) }}
+          {% endif %}
+        </svg>
+        <div>
+          <div style="display:flex; align-items:baseline; gap:10px;">
+            <span class="hand" style="font-size:22px;">{{ p.source.name }} &rarr; {{ p.target.name if p.target else '?' }}</span>
+            <span class="text-muted" style="font-family:var(--mono); font-size:10px;">PROPOSAL &middot; {{ p.suggested_date }}</span>
+          </div>
+          <div style="font-family:var(--mono); font-size:11px; margin-top:2px;">{{ p.pct }}% transfer</div>
+          <div class="hand" style="font-size:15px; color:var(--muted); margin-top:2px;">{{ p.reason }}</div>
+          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:2px 12px; margin-top:6px;">
+            {% for c in checks %}
+              <div style="display:flex; align-items:center; gap:4px; font-family:var(--mono); font-size:10px;">
+                <span style="width:11px; height:11px; border-radius:50%; background:{{ 'var(--green)' if c.ok else 'var(--pink)' }}; color:var(--card); display:inline-flex; align-items:center; justify-content:center; font-size:8px; font-weight:700;">{{ '✓' if c.ok else '!' }}</span>
+                <span style="color:{{ 'var(--muted)' if c.ok else 'var(--pink)' }};">{{ c.label }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <button class="btn" type="button" disabled title="not yet implemented — proposals are static/mocked for now" style="background:var(--text); color:var(--card); border-color:var(--text);">ACCEPT</button>
+          <button class="btn btn-gray" type="button" disabled title="not yet implemented">DEFER</button>
+          <button class="btn btn-gray" type="button" disabled title="not yet implemented">REJECT</button>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="text-muted">No proposals right now.</p>
+  {% endif %}
+
+{% else %}
+
+  <div style="display:flex; gap:16px;">
+    <div class="card" style="flex:1; min-width:0;">
+      <svg viewBox="0 0 1000 600" style="width:100%; height:auto;">
+        {% for x, w, label in [(100, 32, 'PBR'), (340, 44, 'A'), (580, 60, 'B'), (820, 78, 'C')] %}
+          <text x="{{ x }}" y="100" class="hand" font-size="20" fill="var(--text)">{{ label }}</text>
+          <line x1="{{ x - 12 }}" y1="108" x2="{{ x + w + 12 }}" y2="108" stroke="var(--text)" stroke-opacity="0.5" />
+        {% endfor %}
+
+        {% for line in lines %}
+          {{ m.pipe(line.x1, line.y1, line.x2, line.y2, stroke='var(--text)', w=0.8, opacity=0.18) }}
+        {% endfor %}
+
+        {% for pl in proposal_lines %}
+          {{ m.pipe(pl.x1, pl.y1, pl.x2, pl.y2, stroke='var(--blue)', w=1.8, dashed=True, arrow=True, opacity=0.9) }}
+          <g transform="translate({{ pl.mid_x }} {{ pl.mid_y }})">
+            <rect x="-14" y="-7" width="28" height="14" rx="2" fill="var(--card)" stroke="var(--blue)" stroke-width="0.8" />
+            <text font-family="var(--mono)" font-size="7.5" fill="var(--blue)" text-anchor="middle" y="3.5" font-weight="600">{{ pl.pct }}%</text>
+          </g>
+        {% endfor %}
+
+        {% for t in layout_tanks %}
+          {% set l = layout[t.id] %}
+          {{ m.tank_icon(t, x=l.x, y=l.y) }}
+          {% if proposal_count_by_tank.get(t.id) %}
+            <circle cx="{{ l.x - 4 }}" cy="{{ l.y + 4 }}" r="6" fill="var(--blue)" />
+            <text x="{{ l.x - 4 }}" y="{{ l.y + 7 }}" font-family="var(--mono)" font-size="8" fill="var(--card)" text-anchor="middle" font-weight="700">{{ proposal_count_by_tank[t.id] }}</text>
+          {% endif %}
+          {% if t.status.value in ('cleaning', 'maintenance') %}
+            <circle cx="{{ l.x + l.w + 4 }}" cy="{{ l.y + 4 }}" r="6" fill="var(--pink)" />
+            <text x="{{ l.x + l.w + 4 }}" y="{{ l.y + 7 }}" font-family="var(--mono)" font-size="8" fill="var(--card)" text-anchor="middle" font-weight="700">!</text>
+          {% endif %}
+        {% endfor %}
+
+        <g transform="translate(50 560)">
+          <text class="hand" font-size="16" fill="var(--text)">proposed transfer &rarr;</text>
+          <line x1="160" y1="-5" x2="210" y2="-5" stroke="var(--blue)" stroke-width="1.8" stroke-dasharray="4 3" />
+          <text x="230" y="0" class="hand" font-size="16" fill="var(--text)">existing route</text>
+          <line x1="330" y1="-5" x2="380" y2="-5" stroke="var(--text)" stroke-width="0.8" opacity="0.4" />
+        </g>
+      </svg>
+    </div>
+
+    <div style="width:260px; flex-shrink:0;">
+      <p class="hand" style="font-size:20px; margin-bottom:6px;">proposals</p>
+      <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:16px;">
+        {% for p in proposals %}
+          <div class="card" style="padding:8px 10px; font-family:var(--mono); font-size:11px;">
+            <div style="display:flex; justify-content:space-between;">
+              <span>{{ p.source.name }} &rarr; {{ p.target.name if p.target else '?' }}</span>
+              <span style="color:var(--blue); font-weight:600;">{{ p.pct }}%</span>
+            </div>
+            <div class="text-muted" style="font-size:10px;">{{ p.suggested_date }}</div>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="hand" style="font-size:18px; color:var(--pink); margin-bottom:6px;">blockers</p>
+      {% for b in blockers %}
+        <div style="border-left:2px solid var(--pink); padding-left:8px; margin-bottom:8px; font-family:var(--mono); font-size:11px;">
+          <div style="font-weight:500;">{{ b.tank.name }}</div>
+          <div class="text-muted">{{ b.reason }}</div>
+        </div>
+      {% else %}
+        <p class="text-muted" style="font-size:12px;">No blockers.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+{% endif %}
+
+{% endblock %}
