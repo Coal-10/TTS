@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from flask import Flask, render_template, redirect, url_for, request, flash
 from db import db_session, init_db
 from models.tank import Tank, TankStatus, TankType
-from models.pipeline import Pipeline
+from models.pipeline import Pipeline, VALID_ROUTES
 from models.transfer import Transfer, TransferStatus
 from scheduler import Scheduler
 import proposals as mock_proposals
@@ -321,6 +321,16 @@ def tank_detail(tank_id):
 
     source_tanks = {p.id: db_session.get(Tank, p.source_tank_id) for p in pipelines_in}
 
+    # Candidate target tanks for a new outgoing pipeline: valid route type,
+    # not the tank itself.
+    valid_target_types = {tgt for src, tgt in VALID_ROUTES if src == tank.tank_type}
+    valid_targets = (
+        db_session.query(Tank)
+        .filter(Tank.tank_type.in_(valid_target_types), Tank.id != tank.id)
+        .order_by(Tank.tank_type, Tank.name)
+        .all()
+    ) if valid_target_types else []
+
     pipeline_ids = [p.id for p in pipelines_out]
     transfers = (
         db_session.query(Transfer)
@@ -338,6 +348,7 @@ def tank_detail(tank_id):
         source_tanks=source_tanks,
         schedulable=schedulable,
         split_route=split_route,
+        valid_targets=valid_targets,
         transfers=transfers,
         today=date.today(),
         TankStatus=TankStatus,
@@ -346,6 +357,35 @@ def tank_detail(tank_id):
 
 
 # ── Actions ───────────────────────────────────────────────────────────────────
+
+@app.route("/tanks/<int:tank_id>/pipelines", methods=["POST"])
+def create_pipeline(tank_id):
+    source = db_session.get(Tank, tank_id)
+    if not source:
+        flash("Tank not found.", "error")
+        return redirect(url_for("dashboard"))
+
+    try:
+        target_id = int(request.form.get("target_tank_id"))
+        default_pct = float(request.form.get("default_transfer_percentage"))
+    except (TypeError, ValueError):
+        flash("Select a target tank and enter a valid percentage.", "error")
+        return redirect(url_for("tank_detail", tank_id=tank_id))
+
+    target = db_session.get(Tank, target_id)
+    if not target:
+        flash("Target tank not found.", "error")
+        return redirect(url_for("tank_detail", tank_id=tank_id))
+
+    try:
+        pipeline = Pipeline.create(source, target, default_pct)
+        db_session.commit()
+        flash(f"Pipeline created: {source.name} → {target.name} ({default_pct}%).", "success")
+    except ValueError as e:
+        flash(f"Could not create pipeline: {e}", "error")
+
+    return redirect(url_for("tank_detail", tank_id=tank_id))
+
 
 @app.route("/pipelines/<int:pipeline_id>/schedule", methods=["POST"])
 def schedule_transfer(pipeline_id):
