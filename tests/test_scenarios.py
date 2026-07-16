@@ -51,6 +51,15 @@ class MockDB:
         return [t for t in self._transfers.values()
                 if t.pipeline_id in pipeline_ids and t.status == TransferStatus.SCHEDULED]
 
+    def get_last_completed_incoming(self, target_tank_id):
+        completed = [
+            t for t in self._transfers.values()
+            if t.status == TransferStatus.COMPLETED
+            and self._pipelines.get(t.pipeline_id)
+            and self._pipelines[t.pipeline_id].target_tank_id == target_tank_id
+        ]
+        return max(completed, key=lambda t: t.executed_date) if completed else None
+
     @contextmanager
     def patched(self):
         with ExitStack() as stack:
@@ -60,6 +69,7 @@ class MockDB:
             stack.enter_context(patch.object(Transfer, "create", side_effect=self.create_transfer))
             stack.enter_context(patch.object(Pipeline, "get_by_tank", side_effect=self.get_by_tank))
             stack.enter_context(patch.object(Transfer, "get_scheduled_by_pipeline_ids", side_effect=self.get_scheduled_by_pipeline_ids))
+            stack.enter_context(patch.object(Transfer, "get_last_completed_incoming", side_effect=self.get_last_completed_incoming))
             yield self
 
 

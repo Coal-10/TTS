@@ -134,6 +134,7 @@ def test_schedule_transfer_success():
 
     with patch.object(Pipeline, "get", return_value=pipeline), \
          patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
          patch.object(Transfer, "create", return_value=transfer):
 
         result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
@@ -149,6 +150,7 @@ def test_schedule_transfer_returns_transfer_and_tank_in_data():
 
     with patch.object(Pipeline, "get", return_value=pipeline), \
          patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
          patch.object(Transfer, "create", return_value=transfer):
 
         result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
@@ -484,6 +486,7 @@ def test_schedule_transfer_succeeds_when_wait_elapsed():
 
     with patch.object(Pipeline, "get", return_value=pipeline), \
          patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
          patch.object(Transfer, "create", return_value=transfer):
 
         result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
@@ -498,11 +501,75 @@ def test_schedule_transfer_succeeds_when_no_previous_transfer():
 
     with patch.object(Pipeline, "get", return_value=pipeline), \
          patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
          patch.object(Transfer, "create", return_value=transfer):
 
         result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
 
     assert result.success is True
+
+
+# --- schedule_transfer: growth_duration enforcement ---
+
+def test_schedule_transfer_fails_when_still_growing():
+    pipeline = make_pipeline()
+    tank = make_tank(growth_duration=10)
+    inoculation = make_transfer(status=TransferStatus.COMPLETED, executed_date=date(2026, 5, 1))
+
+    with patch.object(Pipeline, "get", return_value=pipeline), \
+         patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=inoculation):
+
+        result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
+
+    assert result.success is False
+    assert "growing" in result.reason.lower()
+
+
+def test_schedule_transfer_succeeds_when_growth_complete():
+    pipeline = make_pipeline()
+    tank = make_tank(growth_duration=10)
+    inoculation = make_transfer(status=TransferStatus.COMPLETED, executed_date=date(2026, 5, 1))
+    transfer = make_transfer()
+
+    with patch.object(Pipeline, "get", return_value=pipeline), \
+         patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=inoculation), \
+         patch.object(Transfer, "create", return_value=transfer):
+
+        result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 11))
+
+    assert result.success is True
+
+
+def test_schedule_transfer_succeeds_when_never_inoculated():
+    pipeline = make_pipeline()
+    tank = make_tank(growth_duration=10)
+    transfer = make_transfer()
+
+    with patch.object(Pipeline, "get", return_value=pipeline), \
+         patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
+         patch.object(Transfer, "create", return_value=transfer):
+
+        result = Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 1))
+
+    assert result.success is True
+
+
+def test_schedule_transfer_does_not_create_transfer_when_still_growing():
+    pipeline = make_pipeline()
+    tank = make_tank(growth_duration=10)
+    inoculation = make_transfer(status=TransferStatus.COMPLETED, executed_date=date(2026, 5, 1))
+
+    with patch.object(Pipeline, "get", return_value=pipeline), \
+         patch.object(Tank, "get", return_value=tank), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=inoculation), \
+         patch.object(Transfer, "create") as mock_create:
+
+        Scheduler.schedule_transfer(1, 25.0, date(2026, 5, 5))
+
+    mock_create.assert_not_called()
 
 
 def test_execute_transfer_sets_last_transfer_date():
@@ -537,6 +604,7 @@ def test_schedule_split_success():
 
     with patch.object(Pipeline, "get", side_effect=get_pipeline), \
          patch.object(Tank, "get", return_value=source), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=None), \
          patch.object(Transfer, "create", side_effect=create_transfer):
 
         result = Scheduler.schedule_split(1, 2, date(2026, 5, 10))
@@ -590,4 +658,24 @@ def test_schedule_split_atomic_both_or_neither():
         result = Scheduler.schedule_split(1, 2, date(2026, 5, 10))
 
     assert result.success is False
+    assert source.transfers_used == 0
+
+
+def test_schedule_split_fails_when_still_growing():
+    source = make_tank(id=1, tank_type=TankType.A, max_transfers=2, growth_duration=10)
+    pipeline_1 = make_pipeline(id=1, source_tank_id=1, target_tank_id=2)
+    pipeline_2 = make_pipeline(id=2, source_tank_id=1, target_tank_id=3)
+    inoculation = make_transfer(status=TransferStatus.COMPLETED, executed_date=date(2026, 5, 1))
+
+    def get_pipeline(pid):
+        return pipeline_1 if pid == 1 else pipeline_2
+
+    with patch.object(Pipeline, "get", side_effect=get_pipeline), \
+         patch.object(Tank, "get", return_value=source), \
+         patch.object(Transfer, "get_last_completed_incoming", return_value=inoculation):
+
+        result = Scheduler.schedule_split(1, 2, date(2026, 5, 5))
+
+    assert result.success is False
+    assert "growing" in result.reason.lower()
     assert source.transfers_used == 0

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from models.tank import Tank, TankStatus
 from models.pipeline import Pipeline
@@ -43,6 +43,15 @@ class Scheduler:
             return SchedulerResult(
                 success=False,
                 reason=f"Tank '{tank.name}' is not available until {next_date} (inter-transfer wait: {tank.inter_transfer_wait} days)",
+            )
+
+        last_inoculation = Transfer.get_last_completed_incoming(tank.id)
+        inoculated_date = last_inoculation.executed_date if last_inoculation else None
+        if not tank.is_growth_complete(inoculated_date, scheduled_date):
+            ready_date = inoculated_date + timedelta(days=tank.growth_duration)
+            return SchedulerResult(
+                success=False,
+                reason=f"Tank '{tank.name}' is still growing — ready {ready_date} (growth duration: {tank.growth_duration} days)",
             )
 
         transfer = Transfer.create(pipeline_id, transfer_percentage, scheduled_date)
@@ -156,6 +165,15 @@ class Scheduler:
             return SchedulerResult(
                 success=False,
                 reason=Scheduler._transfer_blocked_reason(tank),
+            )
+
+        last_inoculation = Transfer.get_last_completed_incoming(tank.id)
+        inoculated_date = last_inoculation.executed_date if last_inoculation else None
+        if not tank.is_growth_complete(inoculated_date, scheduled_date):
+            ready_date = inoculated_date + timedelta(days=tank.growth_duration)
+            return SchedulerResult(
+                success=False,
+                reason=f"Tank '{tank.name}' is still growing — ready {ready_date} (growth duration: {tank.growth_duration} days)",
             )
 
         transfer_1 = Transfer.create(pipeline_id_1, pipeline_1.default_transfer_percentage, scheduled_date)
