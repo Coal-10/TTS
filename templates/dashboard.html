@@ -184,7 +184,10 @@
     </div>
 
     {# All tanks ── collapsible overview #}
-    <p class="section-title gap-top">All Tanks</p>
+    <div class="gap-top" style="display:flex; align-items:baseline; justify-content:space-between;">
+      <p class="section-title" style="margin-bottom:12px;">All Tanks</p>
+      <a href="{{ url_for('new_tank') }}" style="font-family:var(--mono); font-size:11px;">+ new tank</a>
+    </div>
     <div class="card">
       <table>
         <thead>

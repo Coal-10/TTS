@@ -1,8 +1,9 @@
 from datetime import date, timedelta
 from flask import Flask, render_template, redirect, url_for, request, flash
+from sqlalchemy import func
 from db import db_session, init_db
 from models.tank import Tank, TankStatus, TankType
-from models.pipeline import Pipeline
+from models.pipeline import Pipeline, VALID_ROUTES
 from models.transfer import Transfer, TransferStatus
 from scheduler import Scheduler
 import proposals as mock_proposals
@@ -10,6 +11,18 @@ import proposals as mock_proposals
 app = Flask(__name__)
 app.secret_key = "tts-dev"
 app.jinja_env.globals["timedelta"] = timedelta
+
+# Per-type defaults for the new-tank form (docs/tank_types.md) — a UI
+# prefill convenience only. Every field stays editable/overridable, per
+# CLAUDE.md: "They can be overridden per tank instance if the physical
+# tank differs from the type default."
+TANK_TYPE_DEFAULTS = {
+    TankType.TWENTY_L: {"capacity": 20,    "max_transfers": 4,  "growth_duration": 7,  "inter_transfer_wait": 7},
+    TankType.PBR:      {"capacity": 200,   "max_transfers": 4,  "growth_duration": 28, "inter_transfer_wait": 7},
+    TankType.A:        {"capacity": 2000,  "max_transfers": 1,  "growth_duration": 10, "inter_transfer_wait": 0},
+    TankType.B:        {"capacity": 5000,  "max_transfers": 3,  "growth_duration": 7,  "inter_transfer_wait": 4},
+    TankType.C:        {"capacity": 40000, "max_transfers": 99, "growth_duration": 0,  "inter_transfer_wait": 0},
+}
 
 
 @app.teardown_appcontext
@@ -294,6 +307,52 @@ def auto_scheduler():
     )
 
 
+# ── New tank ─────────────────────────────────────────────────────────────────
+
+@app.route("/tanks/new", methods=["GET", "POST"])
+def new_tank():
+    if request.method == "GET":
+        selected_type = request.args.get("type")
+        defaults = TANK_TYPE_DEFAULTS.get(TankType.__members__.get(selected_type))
+        return render_template(
+            "tank_new.html",
+            TankType=TankType,
+            selected_type=selected_type,
+            defaults=defaults,
+        )
+
+    name = (request.form.get("name") or "").strip()
+    tank_type = TankType.__members__.get(request.form.get("tank_type"))
+
+    if not name or not tank_type:
+        flash("Name and tank type are required.", "error")
+        return redirect(url_for("new_tank"))
+
+    try:
+        capacity = float(request.form.get("capacity"))
+        max_transfers = int(request.form.get("max_transfers"))
+        growth_duration = int(request.form.get("growth_duration"))
+        inter_transfer_wait = int(request.form.get("inter_transfer_wait") or 0)
+    except (TypeError, ValueError):
+        flash("Capacity, max transfers, growth duration, and wait must be numbers.", "error")
+        return redirect(url_for("new_tank", type=tank_type.name))
+
+    next_id = (db_session.query(func.max(Tank.id)).scalar() or 0) + 1
+    tank = Tank(
+        id=next_id,
+        name=name,
+        tank_type=tank_type,
+        capacity=capacity,
+        max_transfers=max_transfers,
+        growth_duration=growth_duration,
+        inter_transfer_wait=inter_transfer_wait,
+    )
+    db_session.add(tank)
+    db_session.commit()
+    flash(f"Tank '{tank.name}' created.", "success")
+    return redirect(url_for("tank_detail", tank_id=tank.id))
+
+
 # ── Tank detail ───────────────────────────────────────────────────────────────
 
 @app.route("/tanks/<int:tank_id>")
@@ -305,6 +364,31 @@ def tank_detail(tank_id):
 
     pipelines_out = db_session.query(Pipeline).filter_by(source_tank_id=tank_id).all()
     pipelines_in  = db_session.query(Pipeline).filter_by(target_tank_id=tank_id).all()
+
+    # Resolve target/source tanks for display, and flag which outgoing
+    # pipelines can be scheduled here. A→A split routes need
+    # Scheduler.schedule_split (two pipelines at once) instead of
+    # schedule_transfer — not yet wired up to the UI, so they're excluded.
+    target_tanks = {}
+    schedulable = {}
+    split_route = {}
+    for p in pipelines_out:
+        t = db_session.get(Tank, p.target_tank_id)
+        target_tanks[p.id] = t
+        split_route[p.id] = tank.tank_type == TankType.A and t is not None and t.tank_type == TankType.A
+        schedulable[p.id] = p.active and not split_route[p.id]
+
+    source_tanks = {p.id: db_session.get(Tank, p.source_tank_id) for p in pipelines_in}
+
+    # Candidate target tanks for a new outgoing pipeline: valid route type,
+    # not the tank itself.
+    valid_target_types = {tgt for src, tgt in VALID_ROUTES if src == tank.tank_type}
+    valid_targets = (
+        db_session.query(Tank)
+        .filter(Tank.tank_type.in_(valid_target_types), Tank.id != tank.id)
+        .order_by(Tank.tank_type, Tank.name)
+        .all()
+    ) if valid_target_types else []
 
     pipeline_ids = [p.id for p in pipelines_out]
     transfers = (
@@ -319,6 +403,11 @@ def tank_detail(tank_id):
         tank=tank,
         pipelines_out=pipelines_out,
         pipelines_in=pipelines_in,
+        target_tanks=target_tanks,
+        source_tanks=source_tanks,
+        schedulable=schedulable,
+        split_route=split_route,
+        valid_targets=valid_targets,
         transfers=transfers,
         today=date.today(),
         TankStatus=TankStatus,
@@ -327,6 +416,57 @@ def tank_detail(tank_id):
 
 
 # ── Actions ───────────────────────────────────────────────────────────────────
+
+@app.route("/tanks/<int:tank_id>/pipelines", methods=["POST"])
+def create_pipeline(tank_id):
+    source = db_session.get(Tank, tank_id)
+    if not source:
+        flash("Tank not found.", "error")
+        return redirect(url_for("dashboard"))
+
+    try:
+        target_id = int(request.form.get("target_tank_id"))
+        default_pct = float(request.form.get("default_transfer_percentage"))
+    except (TypeError, ValueError):
+        flash("Select a target tank and enter a valid percentage.", "error")
+        return redirect(url_for("tank_detail", tank_id=tank_id))
+
+    target = db_session.get(Tank, target_id)
+    if not target:
+        flash("Target tank not found.", "error")
+        return redirect(url_for("tank_detail", tank_id=tank_id))
+
+    try:
+        pipeline = Pipeline.create(source, target, default_pct)
+        db_session.commit()
+        flash(f"Pipeline created: {source.name} → {target.name} ({default_pct}%).", "success")
+    except ValueError as e:
+        flash(f"Could not create pipeline: {e}", "error")
+
+    return redirect(url_for("tank_detail", tank_id=tank_id))
+
+
+@app.route("/pipelines/<int:pipeline_id>/schedule", methods=["POST"])
+def schedule_transfer(pipeline_id):
+    scheduled_date_raw = request.form.get("scheduled_date")
+    pct_raw = request.form.get("transfer_percentage")
+
+    try:
+        scheduled_date = date.fromisoformat(scheduled_date_raw)
+        transfer_percentage = float(pct_raw)
+    except (TypeError, ValueError):
+        flash("Enter a valid date and percentage.", "error")
+        return redirect(request.referrer or url_for("dashboard"))
+
+    result = Scheduler.schedule_transfer(pipeline_id, transfer_percentage, scheduled_date)
+    if result.success:
+        db_session.commit()
+        flash(f"Transfer scheduled for {scheduled_date}.", "success")
+    else:
+        flash(f"Could not schedule: {result.reason}", "error")
+
+    return redirect(request.referrer or url_for("dashboard"))
+
 
 @app.route("/transfers/<int:transfer_id>/execute", methods=["POST"])
 def execute_transfer(transfer_id):

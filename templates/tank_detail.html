@@ -71,11 +71,18 @@
     <div class="card">
       {% if pipelines_out %}
         <table>
-          <thead><tr><th>Target</th><th>Default %</th><th>Status</th></tr></thead>
+          <thead><tr><th>Target</th><th>Default %</th><th>Status</th><th></th></tr></thead>
           <tbody>
           {% for p in pipelines_out %}
+            {% set target = target_tanks.get(p.id) %}
             <tr>
-              <td class="text-muted">tank #{{ p.target_tank_id }}</td>
+              <td>
+                {% if target %}
+                  <a href="{{ url_for('tank_detail', tank_id=target.id) }}">{{ target.name }}</a>
+                {% else %}
+                  <span class="text-muted">tank #{{ p.target_tank_id }}</span>
+                {% endif %}
+              </td>
               <td class="text-muted">{{ p.default_transfer_percentage }}%</td>
               <td>
                 {% if p.active %}
@@ -84,12 +91,40 @@
                   <span class="badge badge-cancelled">inactive</span>
                 {% endif %}
               </td>
+              <td>
+                {% if schedulable.get(p.id) %}
+                  <form method="POST" action="{{ url_for('schedule_transfer', pipeline_id=p.id) }}" class="inline" style="display:flex; gap:4px; align-items:center;">
+                    <input type="date" name="scheduled_date" value="{{ today }}" min="{{ today }}" required
+                           style="font-family:var(--mono); font-size:11px; padding:2px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px; width:130px;">
+                    <input type="number" name="transfer_percentage" value="{{ p.default_transfer_percentage }}" min="0" max="100" step="0.1" required
+                           style="width:56px; font-family:var(--mono); font-size:11px; padding:2px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
+                    <button type="submit" class="btn btn-blue" style="font-size:11px;">schedule</button>
+                  </form>
+                {% elif p.active and split_route.get(p.id) %}
+                  <span class="text-muted" style="font-size:11px;">A&rarr;A split not yet supported here</span>
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
           </tbody>
         </table>
       {% else %}
         <p class="text-muted" style="font-size:13px;">No outgoing pipelines.</p>
+      {% endif %}
+
+      {% if valid_targets %}
+        <form method="POST" action="{{ url_for('create_pipeline', tank_id=tank.id) }}"
+              style="display:flex; gap:6px; align-items:center; margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+          <select name="target_tank_id" required
+                  style="font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px; flex:1;">
+            {% for t in valid_targets %}
+              <option value="{{ t.id }}">{{ t.name }} ({{ t.tank_type.value }})</option>
+            {% endfor %}
+          </select>
+          <input type="number" name="default_transfer_percentage" placeholder="%" min="0" max="100" step="0.1" required
+                 style="width:56px; font-family:var(--mono); font-size:11px; padding:3px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px;">
+          <button type="submit" class="btn btn-green" style="font-size:11px; white-space:nowrap;">new pipeline</button>
+        </form>
       {% endif %}
     </div>
   </div>
@@ -101,8 +136,15 @@
           <thead><tr><th>Source</th><th>Default %</th><th>Status</th></tr></thead>
           <tbody>
           {% for p in pipelines_in %}
+            {% set source = source_tanks.get(p.id) %}
             <tr>
-              <td><a href="{{ url_for('tank_detail', tank_id=p.source_tank_id) }}" class="text-muted">tank #{{ p.source_tank_id }}</a></td>
+              <td>
+                {% if source %}
+                  <a href="{{ url_for('tank_detail', tank_id=source.id) }}">{{ source.name }}</a>
+                {% else %}
+                  <span class="text-muted">tank #{{ p.source_tank_id }}</span>
+                {% endif %}
+              </td>
               <td class="text-muted">{{ p.default_transfer_percentage }}%</td>
               <td>
                 {% if p.active %}
